@@ -2,7 +2,7 @@
 
 > The single source of truth for engineers taking over this project: what it is, how it is built, how the pieces fit, how to run and deploy it, and what is still missing.
 >
-> Last audited: **26 November 2026** · App version **1.0.0** · Status: **live on Vercel + Supabase, pre-revenue**
+> Last audited: **29 November 2026** · App version **1.0.0** · Status: **live on Vercel + Supabase, pre-revenue** · Production audit: [`AUDIT.md`](AUDIT.md)
 
 ---
 
@@ -452,7 +452,7 @@ You need a Supabase account and project. The existing project ref is `eyzjjtyujy
    10. `supabase/migrations/010_scale_and_support.sql` — hot-path indexes, `cycle_totals`, platform admins, the support console RPCs and `push_deliveries`.
    11. `supabase/migrations/011_games.sql` — widens `game_type` for Hand Cricket and Ludo, adds server-rolled dice (`game_roll`), server-validated moves (`game_move`, `game_pass`) with a Ludo board guard trigger, the atomic `game_finish` that reads its winner from the recorded board, and hardens `award_game_win` so a room with no winner pays nobody.
    12. `supabase/migrations/012_guild_looks_and_challenges.sql` — member-voted guild appearance (`guild_look_open`, `guild_look_vote`, `guild_look_apply`) and mess-vs-mess Ludo challenges (`create_mess_challenge`, `accept_mess_challenge`, `decline_mess_challenge`, `my_challenges`) with strict same-mess roster checks and cross-mess `game_room_player` access.
-   > **Current live project:** `009` is applied and verified (`join_requests` answers 200). `010` still has to be run once; until then the dashboard uses the client totals, the support console says “not authorised”, and push reminders cannot de-duplicate. The client falls back without breaking the books.
+   > **Current live project (verified 29 Nov 2026):** `010`, `011` and `012` are applied — `cycle_totals`, `game_roll`, `guild_look_open` and `my_challenges` all exist and answer with their own errors rather than “function not found”. The deployed client from 27 Nov predates them, so the dashboard totals, support console, Ludo, guild voting and challenges are live at the database but not yet in the browser bundle. Three live security findings (anonymous leaderboard reads, the `join_mess` approval bypass and anonymous `client_errors` writes) plus the Google Play gap list are in [`AUDIT.md`](AUDIT.md).
 3. **Auth → Providers → Google**: enable, add the Google client ID/secret from Google Cloud Console. Authorised redirect URI in Google Cloud: `https://<project-ref>.supabase.co/auth/v1/callback`.
 4. **Auth → URL Configuration**:
    - Site URL: `https://mess-mates.vercel.app`
