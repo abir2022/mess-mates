@@ -11,7 +11,9 @@ import type {
   FixedUtility,
   GameRoom,
   GameType,
+  GuildLookPoll,
   LedgerRow,
+  MessChallenge,
   LiveChange,
   ManagerTerm,
   MemberDeposit,
@@ -41,6 +43,8 @@ import type {
   SettlementRecordInput,
   UtilityInput,
 } from './backend'
+import { GamesMigrationError, MigrationError } from './backend'
+import type { LudoState } from './games/ludo'
 
 type Row = Record<string, unknown>
 
@@ -738,7 +742,15 @@ export function createSupabaseBackend(url: string, key: string): Backend {
         })
         .select('*')
         .single()
-      const room = unwrap<Record<string, unknown>>(data, error)
+      if (error) {
+        // Before 011 the game_type check does not know these two games. Say what
+        // to do instead of repeating the constraint name at a hostel table.
+        if ((type === 'ludo' || type === 'hand_cricket') && /game_type|check constraint/i.test(error.message)) {
+          throw new GamesMigrationError()
+        }
+        throw new Error(error.message)
+      }
+      const room = unwrap<Record<string, unknown>>(data, null)
       return {
         ...(room as unknown as GameRoom),
         state: (room.state_json as Record<string, unknown> | undefined) ?? {},
@@ -758,6 +770,198 @@ export function createSupabaseBackend(url: string, key: string): Backend {
     async awardGame(roomId) {
       const { error } = await supabase.rpc('award_game_win', { p_room: roomId })
       if (error) throw new Error(error.message)
+    },
+
+    // Rolled and logged by the database (migration 011). Null means this
+    // project has not run 011 yet, so the caller may roll locally for fun.
+    async rollGame(roomId) {
+      const { data, error } = await supabase.rpc('game_roll', { p_room: roomId })
+      if (error) {
+        if (/function|schema cache|does not exist|could not find/i.test(error.message)) return null
+        throw new Error(error.message)
+      }
+      const payload = (data ?? {}) as { dice?: number; state?: Record<string, unknown> }
+      if (typeof payload.dice !== 'number') return null
+      return { dice: payload.dice, state: payload.state ?? {}, authoritative: true }
+    },
+
+    // The board only changes through these two functions; the table trigger
+    // refuses a direct PATCH of a Ludo room from a browser.
+    async moveGame(roomId, tokenId) {
+      const { data, error } = await supabase.rpc('game_move', { p_room: roomId, p_token: tokenId })
+      if (error) {
+        if (/function|schema cache|does not exist|could not find/i.test(error.message)) return null
+        throw new Error(error.message)
+      }
+      return (data as unknown as LudoState | null) ?? null
+    },
+
+    async passGame(roomId) {
+      const { data, error } = await supabase.rpc('game_pass', { p_room: roomId })
+      if (error) {
+        if (/function|schema cache|does not exist|could not find/i.test(error.message)) return null
+        throw new Error(error.message)
+      }
+      return (data as unknown as LudoState | null) ?? null
+    },
+
+    async finishGame(roomId, winnerUserId) {
+      const rpc = await supabase.rpc('game_finish', { p_room: roomId, p_winner: winnerUserId })
+      if (!rpc.error) return
+      if (!/function|schema cache|does not exist|could not find/i.test(rpc.error.message)) {
+        throw new Error(rpc.error.message)
+      }
+
+      // A database before 011: close the room by hand and claim the win, which
+      // the hardened award_game_win still refuses unless the caller won.
+      const { error } = await supabase
+        .from('game_rooms')
+        .update({ status: 'finished', winner_user_id: winnerUserId, updated_at: new Date().toISOString() })
+        .eq('id', roomId)
+      if (error) throw new Error(error.message)
+      if (!winnerUserId) return
+      const award = await supabase.rpc('award_game_win', { p_room: roomId })
+      if (award.error && !/function|schema cache|does not exist|could not find/i.test(award.error.message)) {
+        throw new Error(award.error.message)
+      }
+    },
+
+    // ---- Guild look votes (012) -----------------------------------------
+
+    async listGuildLooks(): Promise<GuildLookPoll[] | null> {
+      const ctx = await requireContext()
+      const { data, error } = await supabase
+        .from('guild_look_polls')
+        .select('*')
+        .eq('mess_id', ctx.messId)
+        .order('created_at', { ascending: false })
+        .limit(10)
+      if (error) {
+        if (/relation|does not exist|schema cache|could not find/i.test(error.message)) return null
+        throw new Error(error.message)
+      }
+      const rows = (data ?? []) as Row[]
+      if (rows.length === 0) return []
+
+      const { data: voteRows, error: voteError } = await supabase
+        .from('guild_look_votes')
+        .select('poll_id,user_id,option_index')
+        .in('poll_id', rows.map((row) => row.id as string))
+      if (voteError) return null
+
+      const votes = (voteRows ?? []) as Row[]
+      return rows.map((row) => ({
+        id: row.id as string,
+        mess_id: row.mess_id as string,
+        options: (row.options as GuildLookPoll['options']) ?? [],
+        closes_at: row.closes_at as string,
+        created_by: (row.created_by as string) ?? '',
+        created_at: row.created_at as string,
+        applied: Boolean(row.applied),
+        result_index: row.result_index === null || row.result_index === undefined ? null : Number(row.result_index),
+        votes: votes
+          .filter((vote) => vote.poll_id === row.id)
+          .map((vote) => ({
+            user_id: vote.user_id as string,
+            option_index: Number(vote.option_index),
+          })),
+      }))
+    },
+
+    async openGuildLook(options, closesAt) {
+      const { error } = await supabase.rpc('guild_look_open', {
+        p_options: options,
+        p_closes_at: closesAt,
+      })
+      if (!error) return
+      if (/function|schema cache|does not exist|could not find/i.test(error.message)) {
+        throw new MigrationError(12)
+      }
+      throw new Error(error.message)
+    },
+
+    async voteGuildLook(id, optionIndex) {
+      const { error } = await supabase.rpc('guild_look_vote', {
+        p_poll: id,
+        p_option: optionIndex,
+      })
+      if (!error) return
+      if (/function|schema cache|does not exist|could not find/i.test(error.message)) {
+        throw new MigrationError(12)
+      }
+      throw new Error(error.message)
+    },
+
+    async applyGuildLook(id) {
+      const { data, error } = await supabase.rpc('guild_look_apply', { p_poll: id })
+      if (error) {
+        if (/function|schema cache|does not exist|could not find/i.test(error.message)) {
+          throw new MigrationError(12)
+        }
+        throw new Error(error.message)
+      }
+      const payload = (data ?? null) as { banner?: string; emblem?: string } | null
+      if (!payload?.banner || !payload?.emblem) return null
+      return { banner: payload.banner, emblem: payload.emblem }
+    },
+
+    // ---- Mess-vs-mess challenges (012) ----------------------------------
+
+    async listChallenges(): Promise<MessChallenge[] | null> {
+      const { data, error } = await supabase.rpc('my_challenges')
+      if (error) {
+        if (/function|schema cache|does not exist|could not find/i.test(error.message)) return null
+        throw new Error(error.message)
+      }
+      return ((data ?? []) as Record<string, unknown>[]).map((row) => ({
+        id: String(row.id),
+        code: String(row.code ?? ''),
+        game_type: 'ludo',
+        status: (row.status as MessChallenge['status']) ?? 'open',
+        challenger_mess_id: String(row.challenger_mess_id ?? ''),
+        challenger_mess_name: String(row.challenger_mess_name ?? 'Challenger'),
+        challenger_team: (row.challenger_team as MessChallenge['challenger_team']) ?? [],
+        opponent_mess_id: String(row.opponent_mess_id ?? ''),
+        opponent_mess_name: String(row.opponent_mess_name ?? 'Rival'),
+        opponent_team: (row.opponent_team as MessChallenge['opponent_team']) ?? [],
+        room: row.room ? ({ ...(row.room as Record<string, unknown>) } as unknown as GameRoom) : null,
+        created_by: String(row.created_by ?? ''),
+        created_at: String(row.created_at ?? ''),
+      }))
+    },
+
+    async createChallenge({ inviteCode, team }) {
+      const { error } = await supabase.rpc('create_mess_challenge', {
+        p_code: inviteCode.trim(),
+        p_game_type: 'ludo',
+        p_team: team,
+      })
+      if (!error) return
+      if (/function|schema cache|does not exist|could not find/i.test(error.message)) {
+        throw new MigrationError(12)
+      }
+      throw new Error(error.message)
+    },
+
+    async acceptChallenge(id, team) {
+      const { error } = await supabase.rpc('accept_mess_challenge', {
+        p_challenge: id,
+        p_team: team,
+      })
+      if (!error) return
+      if (/function|schema cache|does not exist|could not find/i.test(error.message)) {
+        throw new MigrationError(12)
+      }
+      throw new Error(error.message)
+    },
+
+    async declineChallenge(id) {
+      const { error } = await supabase.rpc('decline_mess_challenge', { p_challenge: id })
+      if (!error) return
+      if (/function|schema cache|does not exist|could not find/i.test(error.message)) {
+        throw new MigrationError(12)
+      }
+      throw new Error(error.message)
     },
 
     async createCycle(month: string) {

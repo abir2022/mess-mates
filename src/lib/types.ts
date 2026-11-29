@@ -4,7 +4,7 @@ export type CycleStatus = 'open' | 'closed'
 export type ExpenseStatus = 'pending' | 'approved'
 export type SplitType = 'equal' | 'custom'
 export type DutyStatus = 'upcoming' | 'completed' | 'missed'
-export type GameType = 'chess' | 'dice' | 'challenge'
+export type GameType = 'chess' | 'dice' | 'challenge' | 'hand_cricket' | 'ludo'
 export type DepositMethod = 'cash' | 'bkash' | 'nagad' | 'bank' | 'other'
 export type PollKind = 'general' | 'member_removal' | 'manager_selection'
 export type MemberRequestKind = 'leave' | 'delete'
@@ -295,6 +295,58 @@ export interface GameRoom {
   created_by: string
   created_at: string
   updated_at: string
+}
+
+/** One banner + emblem pair a member can put to a guild vote. */
+export interface GuildLook {
+  banner: string
+  emblem: string
+}
+
+export interface GuildLookVote {
+  user_id: string
+  option_index: number
+}
+
+/** A guild appearance decision the whole mess votes on. */
+export interface GuildLookPoll {
+  id: string
+  mess_id: string
+  options: GuildLook[]
+  closes_at: string
+  created_by: string
+  created_at: string
+  applied: boolean
+  result_index: number | null
+  votes: GuildLookVote[]
+}
+
+/** A named player on one side of a mess-vs-mess challenge. */
+export interface ChallengePlayer {
+  user_id: string
+  name: string
+}
+
+export type ChallengeStatus = 'open' | 'active' | 'declined' | 'finished'
+
+/**
+ * A cross-mess room. Both teams are stored server-side, and the accepting RPC
+ * refuses a roster that draws on anybody outside the team's own mess.
+ */
+export interface MessChallenge {
+  id: string
+  code: string
+  game_type: 'ludo'
+  status: ChallengeStatus
+  challenger_mess_id: string
+  challenger_mess_name: string
+  challenger_team: ChallengePlayer[]
+  opponent_mess_id: string
+  opponent_mess_name: string
+  opponent_team: ChallengePlayer[]
+  room: GameRoom | null
+  created_by: string
+  created_at: string
 }
 
 export interface LeaderboardRow {

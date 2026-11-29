@@ -210,7 +210,7 @@ All tables live in `public`. RLS is enabled on every table. IDs are UUIDs except
 | `polls` | `mess_id`, `question`, `options_json`, `closes_at`, `created_by` | options are a JSON array of strings |
 | `poll_votes` | `poll_id`, `user_id`, `option_index`, unique (`poll_id`,`user_id`) | one vote per member, updatable |
 | `mess_messages` | `mess_id`, `user_id`, `content` (≤800 chars), `is_announcement` | trigger trims to latest 100 per mess |
-| `game_rooms` | `mess_id`, `game_type` (`chess`/`dice`/`challenge`), `code`, `state_json`, `status`, `winner_user_id`, `points_awarded` | chess state = `{fen, history, lastMove}` |
+| `game_rooms` | `mess_id`, `game_type` (`chess`/`dice`/`challenge`/`hand_cricket`/`ludo`), `code`, `state_json`, `status`, `winner_user_id`, `points_awarded` | chess = `{fen, history, lastMove}`; hand cricket = `{seats, innings, turn, target, phase, last, winner}`; ludo = `{seats, tokens, turn, dice, seq, rolls, phase, winnerSeat, winnerTeam}` |
 | `signup_errors` | `user_id`, `email`, `sqlstate`, `message` | diagnostics only; service-role readable, no policies |
 | Storage `deposit-proofs` | path `<mess_id>/<uuid>.<ext>` | private bucket, 5 MB, png/jpeg/webp/pdf |
 
@@ -367,6 +367,8 @@ Four tabs share the selected cycle:
 2. **Games**
    - **Chess** — creates a `game_rooms` row with initial FEN; board is hot-seat, every move writes `{fen, history, lastMove}`; checkmate sets winner and calls `award_game_win` (+25 guild points, +10 XP, once). Other players must press Sync/refresh to see moves (no realtime subscription).
    - **Dice Duel** — local pass-and-play, 2–4 active members, 3 rounds each; on completion the client creates a finished `dice` room and awards the win.
+   - **Hand Cricket** — 18 balls an innings, same number is out, second side chases. Two seats from the member picker; an empty seat is a bot. Every ball writes the whole match to `state_json`; a finished match calls `game_finish`, which pays only the winner's own account.
+       - **Mess Ludo** — four seats in two teams (0 & 2 against 1 & 3), `duo` mode gives two mates two partner seats each, `squad` mode one seat each. The die is **rolled by the database** (`game_roll`) into an append-only ledger, and every move goes through `game_move` / `game_pass`, which check the turn, the die, the capture and the win on a locked row. A guard trigger refuses a browser write to a Ludo room's board, so the client only ever sends a token id. Empty seats are bots and any member's device may drive them.
    - **Challenge room** — rewarded-ad gate, then a chess room with a custom title.
 3. **Guild** — guild banner/emblem pickers (any member can change the mess guild identity), avatar frame picker (premium frames gated by Pro or a rewarded ad), global leaderboard from `guild_leaderboard`, own rank.
 
@@ -448,6 +450,8 @@ You need a Supabase account and project. The existing project ref is `eyzjjtyujy
    8. `supabase/migrations/008_ledger.sql` — per-mess identity, history after leaving, late settlements.
    9. `supabase/migrations/009_trust_and_adoption.sql` — join approval, bazar receipts, voidable utilities, Pro expiry, push subscriptions and Dhaka date defaults.
    10. `supabase/migrations/010_scale_and_support.sql` — hot-path indexes, `cycle_totals`, platform admins, the support console RPCs and `push_deliveries`.
+   11. `supabase/migrations/011_games.sql` — widens `game_type` for Hand Cricket and Ludo, adds server-rolled dice (`game_roll`), server-validated moves (`game_move`, `game_pass`) with a Ludo board guard trigger, the atomic `game_finish` that reads its winner from the recorded board, and hardens `award_game_win` so a room with no winner pays nobody.
+   12. `supabase/migrations/012_guild_looks_and_challenges.sql` — member-voted guild appearance (`guild_look_open`, `guild_look_vote`, `guild_look_apply`) and mess-vs-mess Ludo challenges (`create_mess_challenge`, `accept_mess_challenge`, `decline_mess_challenge`, `my_challenges`) with strict same-mess roster checks and cross-mess `game_room_player` access.
    > **Current live project:** `009` is applied and verified (`join_requests` answers 200). `010` still has to be run once; until then the dashboard uses the client totals, the support console says “not authorised”, and push reminders cannot de-duplicate. The client falls back without breaking the books.
 3. **Auth → Providers → Google**: enable, add the Google client ID/secret from Google Cloud Console. Authorised redirect URI in Google Cloud: `https://<project-ref>.supabase.co/auth/v1/callback`.
 4. **Auth → URL Configuration**:
@@ -1285,3 +1289,87 @@ This pass implements the rest of the audit: everything that did not need a vendo
 - **Two-account acceptance test** (join approval, settlement decision) is still not possible on this machine.
 - **Full server-side settlement** (carried balances, per-member money) is still client-side by design; only headline totals moved to SQL.
 - **F9 phone OTP** needs an SMS vendor. **F21 pricing** needs the owner’s decision. **F6 account merge** remains detection-only; merging history needs a designed flow.
+
+---
+
+## 31. Arena games — Hand Cricket and Mess Ludo (28 November 2026)
+
+**`supabase/migrations/011_games.sql` is new and must be run** after 010. Until it is, the two new rooms cannot be created (the `game_type` check rejects them, and the Arena now shows the translated “migration 011” note instead of the raw constraint text) and Ludo rolls and moves locally with an on-screen “not server-verified” label; the existing chess and dice paths are unaffected.
+
+### 31.1 Server-side dice and moves
+
+- `game_roll(room)` is the only producer of a Ludo die. It locks the row, checks active membership, checks `state_json.turn` against the caller (an empty seat is a bot, so any member may roll for it), refuses a roll while an unplayed die is waiting, rolls `1 + floor(random() * 6)`, appends `{seq, seat, dice, by, at}` to `state_json.rolls`, and returns the new state. A browser cannot choose its own number.
+- `game_move(room, token)` is the only way a Ludo board changes. It locks the row, checks membership and the turn (an empty seat is a bot, so any member may move for it), requires a waiting die, and validates the token: in the yard it needs a six, on the track it must not overshoot 56. It resolves the capture (same track square, not a safe square, not a partner), keeps the turn on a six, and — when all four of a seat's tokens reach 56 — writes `phase = finished`, `winnerSeat` and `winnerTeam` itself.
+- `game_pass(room)` only works when the waiting die genuinely has no legal move, so a player cannot skip a bad turn.
+- `game_rooms_guard_ludo` is a `before insert or update` trigger. A browser may not change a Ludo room's `state_json`, `status`, `winner_user_id` or `points_awarded`, and may not switch the room's game; a new Ludo board must arrive empty (four seats, sixteen tokens in the yard, no roll log, not finished). The RPCs mark their transaction with `set_config('mm.game_rpc','on',true)`, which is the only way through. `auth.uid()` is null for the service role and the SQL editor, so an operator can still repair a room.
+- `game_finish(room, winner)` closes the room and pays +25 guild points / +10 XP in the same locked statement, once. For Ludo the claimed winner must own the seat the server recorded as `winnerSeat`, all four of that seat's tokens must be home, and at least eight server rolls must exist. A drawn Hand Cricket still closes the room and pays nobody; Ludo has no draw.
+- `award_game_win` was hardened: it used to pay for any room a member could see, so a member could create an empty room and award themselves. It now requires a finished room with a winner, a claim by that winner, and refuses Ludo outright — those wins are paid by `game_finish`.
+- The old hole — a member PATCHing `state_json` to a finished board — is closed for Ludo. Hand Cricket still reports its own innings, so its finish is client-written; giving cricket the same server-side ball ledger is the remaining step and is not pretended here.
+
+### 31.2 Rules engines (pure, tested)
+
+- `src/lib/games/handCricket.ts` — 18-ball innings, same number is out, target chase, draw. `playBall` is pure and ignores out-of-range picks.
+- `src/lib/games/ludo.ts` — 15×15 geometry (52-cell loop, four start squares, home columns, yards), partner teams 0 & 2 vs 1 & 3, six-to-enter, exact roll to finish, capture on unsafe squares only, extra roll on a six, bot move choice (capture, then furthest).
+- `tests/handCricket.test.ts` (7) and `tests/ludo.test.ts` (13) cover geometry, turns, capture, partner immunity, safe squares, home/overshoot, win detection and the bot.
+
+### 31.3 UI
+
+- Arena → Games now shows four cards: Mess Chess, Dice Duel, Hand Cricket, Mess Ludo. New rooms go through a member picker (`duo` two-vs-two with partner seats, or `squad` one seat each); an unpicked seat is a bot.
+- `GameRoomBar` is the shared strip (room code, status, sync) for the two new games.
+- Hand Cricket is pass-the-phone with a 1–6 keypad and a bot opponent when a seat is empty. Ludo renders the 15×15 board with token dots, move buttons for each legal token, a pass button when a roll has no move, and the server/local die label.
+- All new copy has EN and BN entries; the Ludo board uses theme-aware tints with `dark:` variants.
+
+### 31.4 Verification
+
+- `npm run typecheck` — pass.
+- `npm run lint` — pass (0 errors, the same 2 fast-refresh warnings).
+- `bun test` — **123 pass / 0 fail across 14 files** (20 new tests).
+- `npm run build` — pass.
+- The migration was executed against a real Postgres engine (PGlite) with a stub schema and **35 checks passed**: direct board/status/winner PATCHes are refused, a fresh board cannot be pre-cooked, the die is server-only and turn-bound, yard entry needs a six, another seat's token and out-of-turn moves are refused, passing with a legal move is refused, capture/safe-square/partner rules hold, four tokens home records the win, only the winning seat can claim, the points pay once, a finish with no recorded seat or a token short is refused, the legacy award door refuses Ludo, and a drawn Hand Cricket still closes without paying.
+- Verified in the demo build at 360 px in dark mode and Bangla: both cards open, a Hand Cricket innings scores and ends, a Ludo room rolls through the room state and a token moves.
+
+### 31.5 Still open
+
+- **Run migration 011** before deploying; without it Ludo rooms are refused (with the translated notice) and the die and board are local.
+- **Hand Cricket** moves are still client-reported; only Ludo is server-ruled end to end.
+- **Guest join by room code** is not built yet, so the "a mate who is not a user can play one game" acquisition loop is still missing.
+- **Housie, charades and pool/carrom** were deliberately not built in this pass; pool/carrom needs live physics and was ruled out.
+
+---
+
+## 32. Account sheet, guild looks and mess-vs-mess (28 November 2026)
+
+**`supabase/migrations/012_guild_looks_and_challenges.sql` is new and must be run** after 011. Until it is, the guild vote panel shows the translated “migration 012” note and the challenge lobby stays empty; the client keeps working.
+
+### 32.1 Account sheet on every screen
+
+- The phone header and the desktop rail now open `AccountSheet` from the avatar, and from the guild name/banner card. The sheet has two tabs: **You** (account name, per-mess name, photo link, avatar frames and sign out) and **Guild** (banner, emblem, points, rank and the look vote).
+- A dedicated sign-out button also sits directly in the phone header, so logout no longer requires finding the desktop rail. Both paths call the same `signOut()`.
+- The per-mess name and photo still go through `set_member_identity`; the account name goes through `profiles`. Nothing new is written by the browser.
+
+### 32.2 Guild appearance by member vote
+
+- `guild_look_polls` holds 2–4 `{banner, emblem}` options and a close time; `guild_look_votes` holds one row per member (`unique (poll_id, user_id)`). RLS only lets members read them; inserts go through the RPCs.
+- `guild_look_open(options, closes_at)` — any active member may open a vote. Banner ids are checked against the five presets and the emblem is capped at eight characters.
+- `guild_look_vote(poll, option)` — one vote per member; re-voting replaces the previous choice; closed/applied votes refuse.
+- `guild_look_apply(poll)` — any active member may apply the result once the vote has closed and at least 60% of active members voted. The winning index is derived in SQL (most votes, lowest index on a tie), so the browser cannot choose the look. The function is `SECURITY DEFINER`, so a plain member carries out the verdict without holding the `messes` update policy. Managers keep an instant-change shortcut in Arena, labelled as such.
+
+### 32.3 Mess-vs-mess challenges
+
+- `mess_challenges` stores both mess ids, both rosters (`[{user_id, name}]`), a six-character challenge code and the room id. `create_mess_challenge(invite_code, 'ludo', team)` refuses a team that is not exactly two distinct **active members of the caller's own mess**; `accept_mess_challenge(challenge, team)` applies the same rule to the challenged mess. Neither side can borrow a player.
+- Accepting creates a real 2v2 Ludo room with seats `[challenger1, opponent1, challenger2, opponent2]`, names in `state_json.rosters`, and a `mm.game_rpc` trusted mark so the 011 Ludo guard accepts the insert. `game_room_player()` lets both messes roll/move/pass, and `game_finish` pays the winner's own mess instead of the room owner's mess.
+- Arena → Games lists incoming/outgoing challenges with both rosters, accepts with a two-mate picker, declines, and opens the shared room. Because a challenge room is outside both workspaces' `games` query, the open board re-reads `my_challenges()` every 2.5 seconds, which also brings in the other mess's move. Open room rows also show the tagged players for cricket/Ludo (`With …`).
+
+### 32.4 Verification
+
+- `npm run typecheck` — pass.
+- `npm run lint` — pass (0 errors, the same 2 fast-refresh warnings).
+- `bun test` — 123 pass / 0 fail across 14 files.
+- `npm run build` — pass.
+- Migration 012 was executed against a real Postgres engine (PGlite) with a stub schema and **17 checks passed**: the file applies cleanly, a ballot opens, a non-preset banner is refused, re-voting replaces the earlier choice, a below-quorum apply is refused, a closed quorate vote applies the leading look, a member with no mess cannot open a vote, a challenge stores its roster, both create and accept refuse a borrowed player, a team cannot challenge its own code, the accepted board seats are `[challenger1, opponent1, challenger2, opponent2]`, both messes — and only those two — can reach the room, `my_challenges()` returns the room to both sides, and a non-winner cannot claim it.
+
+### 32.5 Still open
+
+- **Run migration 012** before the guild vote and challenge lobby work on the live project.
+- **Real two-device test** of a challenge (create on one mess, accept on the other, play a full 2v2) is not done here; the demo build shows the flow against a scripted rival.
+- Challenge rooms are Ludo only. Hand Cricket still reports its own innings, so a cross-mess cricket room would not be server-ruled yet.

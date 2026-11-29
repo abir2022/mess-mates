@@ -1,8 +1,9 @@
-import { Suspense, lazy, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import {
   Check,
   Crown,
   Dice5,
+  Dices,
   Gamepad2,
   Lock,
   Megaphone,
@@ -10,6 +11,7 @@ import {
   RefreshCw,
   Sparkles,
   Swords,
+  Target,
   Trash2,
   Trophy,
   Users,
@@ -19,15 +21,23 @@ import { useApp } from '../context/AppContext'
 import { useMonetization } from '../components/Monetization'
 import { Avatar, Button, EmptyState, Modal, Pill, SectionHeading, Tabs } from '../components/ui'
 import { START_FEN } from '../lib/chess'
+import { createHandCricket } from '../lib/games/handCricket'
+import { createLudo } from '../lib/games/ludo'
+import type { GameRoom, GameType, MessChallenge } from '../lib/types'
 import { pollProgress } from '../lib/governance'
 import { DiceDuel } from '../components/DiceDuel'
-import { avatarFrames, bannerClass, guildBanners, guildEmblems } from '../lib/backend'
+import { GamesMigrationError, MigrationError, avatarFrames, bannerClass, guildBanners, guildEmblems } from '../lib/backend'
+import { GuildLooks } from '../components/GuildLooks'
 import { localDigits, timeAgo } from '../lib/format'
-import { memberName } from '../lib/ledger'
+import { memberAvatar, memberName } from '../lib/ledger'
 import { useI18n, type MessageKey } from '../lib/i18n'
 
 // The board and chess.js only load when somebody opens a room.
 const ChessGame = lazy(() => import('../components/ChessGame').then((module) => ({ default: module.ChessGame })))
+const HandCricket = lazy(() =>
+  import('../components/HandCricket').then((module) => ({ default: module.HandCricket })),
+)
+const LudoGame = lazy(() => import('../components/LudoGame').then((module) => ({ default: module.LudoGame })))
 
 type ArenaTab = 'polls' | 'games' | 'guild'
 
@@ -311,15 +321,135 @@ function PollsTab() {
 }
 
 function GamesTab() {
-  const { ws, user, backend, run, refresh } = useApp()
+  const { ws, user, backend, run, refresh, busy, setNotice } = useApp()
   const { t } = useI18n()
   const [roomId, setRoomId] = useState<string | null>(null)
   const [diceOpen, setDiceOpen] = useState(false)
+  const [cricketOpen, setCricketOpen] = useState(false)
+  const [ludoOpen, setLudoOpen] = useState(false)
+  const [cricketSeats, setCricketSeats] = useState<string[]>([])
+  const [ludoMode, setLudoMode] = useState<'duo' | 'squad'>('duo')
+  const [ludoSeats, setLudoSeats] = useState<string[]>([])
+  const [migrationNeeded, setMigrationNeeded] = useState(false)
+  const [challengeOpen, setChallengeOpen] = useState(false)
+  const [challengeCode, setChallengeCode] = useState('')
+  const [challengeTeam, setChallengeTeam] = useState<string[]>([])
+  const [challenges, setChallenges] = useState<MessChallenge[] | null>(null)
+  const [challengesBlocked, setChallengesBlocked] = useState(false)
+  const [accepting, setAccepting] = useState<MessChallenge | null>(null)
+  const [acceptTeam, setAcceptTeam] = useState<string[]>([])
+  const [challengeRoom, setChallengeRoom] = useState<GameRoom | null>(null)
+
+  const loadChallenges = useCallback(async () => {
+    try {
+      const next = await backend.listChallenges()
+      if (next === null) {
+        setChallengesBlocked(true)
+        setChallenges([])
+        return
+      }
+      setChallengesBlocked(false)
+      setChallenges(next)
+    } catch {
+      setChallenges([])
+    }
+  }, [backend])
+
+  useEffect(() => {
+    void loadChallenges()
+  }, [loadChallenges])
+
+  // A challenge room belongs to neither side's workspace query, so the open
+  // board refreshes itself while the modal is up. This also picks up the other
+  // mess's move within a couple of seconds.
+  const challengeRoomId = challengeRoom?.id ?? null
+  useEffect(() => {
+    if (!challengeRoomId) return
+    let cancelled = false
+    const tick = async () => {
+      const next = await backend.listChallenges().catch(() => null)
+      if (cancelled || !next) return
+      setChallenges(next)
+      const fresh = next.find((entry) => entry.room?.id === challengeRoomId)
+      if (fresh?.room) setChallengeRoom(fresh.room)
+    }
+    const timer = window.setInterval(() => void tick(), 2500)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [backend, challengeRoomId])
 
   if (!ws || !user) return null
 
-  const rooms = ws.games.filter((game) => game.game_type === 'chess' || game.game_type === 'challenge')
+  // Dice Duel is pass-and-play with no room to reopen; the rest keep a room.
+  const rooms = ws.games.filter((game) => game.game_type !== 'dice')
   const activeRoom = rooms.find((room) => room.id === roomId) ?? null
+  const activeMembers = ws.members.filter((member) => member.status === 'active')
+
+  const roomTitle = (type: GameType) => {
+    if (type === 'hand_cricket') return t('arena.handCricketTitle')
+    if (type === 'ludo') return t('arena.ludoTitle')
+    if (type === 'challenge') return t('arena.challengeRoom')
+    return t('arena.chessTitle')
+  }
+
+  const toggleSeat = (list: string[], setList: (next: string[]) => void, id: string, max: number) => {
+    if (list.includes(id)) setList(list.filter((entry) => entry !== id))
+    else if (list.length < max) setList([...list, id])
+  }
+
+  const openCricket = () => {
+    setCricketSeats([user.id])
+    setMigrationNeeded(false)
+    setCricketOpen(true)
+  }
+
+  const openLudo = () => {
+    setLudoSeats([user.id])
+    setLudoMode('duo')
+    setMigrationNeeded(false)
+    setLudoOpen(true)
+  }
+
+  // A database without 011 refuses the two new types with a check-constraint
+  // error. Show the translated "run migration 011" note instead of that text.
+  const startCricket = () => {
+    setMigrationNeeded(false)
+    return run(async () => {
+      const seats: [string | null, string | null] = [cricketSeats[0] ?? user.id, cricketSeats[1] ?? null]
+      try {
+        const room = await backend.createGame(
+          'hand_cricket',
+          createHandCricket(seats) as unknown as Record<string, unknown>,
+        )
+        setCricketOpen(false)
+        setRoomId(room.id)
+      } catch (err) {
+        if (!(err instanceof GamesMigrationError)) throw err
+        setMigrationNeeded(true)
+      }
+    }, t('arena.handCricketTitle'))
+  }
+
+  const startLudo = () => {
+    setMigrationNeeded(false)
+    return run(async () => {
+      const picked = ludoSeats.length ? ludoSeats : [user.id]
+      const seats =
+        ludoMode === 'duo'
+          ? [picked[0] ?? null, picked[1] ?? null, picked[0] ?? null, picked[1] ?? null]
+          : [picked[0] ?? null, picked[1] ?? null, picked[2] ?? null, picked[3] ?? null]
+      try {
+        const room = await backend.createGame('ludo', createLudo(seats) as unknown as Record<string, unknown>)
+        setLudoOpen(false)
+        setRoomId(room.id)
+      } catch (err) {
+        if (!(err instanceof GamesMigrationError)) throw err
+        setMigrationNeeded(true)
+      }
+    }, t('arena.ludoTitle'))
+  }
 
   const createChess = () =>
     run(async () => {
@@ -327,16 +457,102 @@ function GamesTab() {
       setRoomId(room.id)
     }, 'Chess room open — share the code with a mate')
 
-  const createChallenge = () =>
-    run(async () => {
-      const room = await backend.createGame('challenge', {
-        fen: START_FEN,
-        history: [],
-        lastMove: null,
-        title: `${ws.mess.name} challenge`,
+  // Mess-vs-mess: the rival enters an invite code, and each side picks two
+  // players from its own mess. The database validates both rosters, so a team
+  // cannot borrow players from anywhere else.
+  const openChallenge = () => {
+    setChallengeCode('')
+    setChallengeTeam([user.id])
+    setChallengesBlocked(false)
+    setChallengeOpen(true)
+  }
+
+  const sendChallenge = async () => {
+    if (challengeTeam.length !== 2) {
+      setNotice(t('arena.pickTwo'))
+      return
+    }
+    const ok = await run(async () => {
+      try {
+        await backend.createChallenge({ inviteCode: challengeCode, team: challengeTeam })
+      } catch (err) {
+        if (err instanceof MigrationError) {
+          setChallengesBlocked(true)
+          throw new Error(t('arena.needMigration12'), { cause: err })
+        }
+        throw err
+      }
+    }, t('arena.challengeSent'))
+    if (ok) {
+      setChallengeOpen(false)
+      setChallengeCode('')
+      setChallengeTeam([])
+      await loadChallenges()
+    }
+  }
+
+  const acceptChallengeNow = async () => {
+    if (!accepting) return
+    if (acceptTeam.length !== 2) {
+      setNotice(t('arena.pickTwo'))
+      return
+    }
+    const ok = await run(async () => {
+      try {
+        await backend.acceptChallenge(accepting.id, acceptTeam)
+      } catch (err) {
+        if (err instanceof MigrationError) {
+          setChallengesBlocked(true)
+          throw new Error(t('arena.needMigration12'), { cause: err })
+        }
+        throw err
+      }
+    }, t('arena.challengeAccepted'))
+    if (ok) {
+      setAccepting(null)
+      setAcceptTeam([])
+      await loadChallenges()
+    }
+  }
+
+  const declineChallengeNow = async (challenge: MessChallenge) => {
+    const ok = await run(async () => {
+      try {
+        await backend.declineChallenge(challenge.id)
+      } catch (err) {
+        if (err instanceof MigrationError) {
+          setChallengesBlocked(true)
+          throw new Error(t('arena.needMigration12'), { cause: err })
+        }
+        throw err
+      }
+    }, t('arena.declined'))
+    if (ok) await loadChallenges()
+  }
+
+  const openChallengeRoom = async (challenge: MessChallenge) => {
+    const fresh = await backend.listChallenges().catch(() => null)
+    const current = fresh?.find((entry) => entry.id === challenge.id)
+    if (fresh) setChallenges(fresh)
+    const room = current?.room ?? challenge.room
+    if (room) setChallengeRoom(room)
+  }
+
+  const teamNames = (players: { name: string }[]) =>
+    players.length > 0 ? players.map((player) => player.name).join(', ') : t('arena.rivalTeamPending')
+
+  const roomRoster = (room: GameRoom): string => {
+    const seats = (room.state as { seats?: (string | null)[] }).seats
+    if (!Array.isArray(seats)) return ''
+    return seats
+      .filter((id): id is string => Boolean(id))
+      .map((id) => {
+        const member = ws.members.find((entry) => entry.user_id === id)
+        return member ? memberName(member) : ''
       })
-      setRoomId(room.id)
-    }, 'Challenge room created — invite a rival mess')
+      .filter(Boolean)
+      .join(', ')
+  }
 
   const finishDice = (results: { name: string; score: number }[], winnerUserId: string | null) => {
     run(async () => {
@@ -387,6 +603,42 @@ function GamesTab() {
         </div>
       </div>
 
+      <div className="grid gap-3 md:grid-cols-2">
+        <div className="card overflow-hidden">
+          <div className="relative overflow-hidden bg-gradient-to-br from-brand-800 to-ink-900 p-4 text-white">
+            <div className="absolute -right-8 -top-10 h-28 w-28 rounded-full bg-brand-300/20 blur-2xl" />
+            <span className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/15 backdrop-blur">
+              <Target className="h-5 w-5 text-brand-100" />
+            </span>
+            <p className="relative mt-2.5 text-base font-extrabold">{t('arena.handCricketTitle')}</p>
+            <p className="relative mt-0.5 text-[11px] text-brand-50/70">{t('arena.handCricketBody')}</p>
+          </div>
+          <div className="flex items-center justify-between p-3.5">
+            <Button size="sm" variant="secondary" onClick={openCricket}>
+              <Plus className="h-3.5 w-3.5" /> {t('arena.newCricket')}
+            </Button>
+            <span className="text-[10px] font-semibold text-ink-400">{t('arena.winGuild')}</span>
+          </div>
+        </div>
+
+        <div className="card overflow-hidden">
+          <div className="relative overflow-hidden bg-gradient-to-br from-amber-500 to-flame-600 p-4 text-white">
+            <div className="absolute -right-8 -top-10 h-28 w-28 rounded-full bg-white/20 blur-2xl" />
+            <span className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-white/20 ring-1 ring-white/25 backdrop-blur">
+              <Dices className="h-5 w-5" />
+            </span>
+            <p className="relative mt-2.5 text-base font-extrabold">{t('arena.ludoTitle')}</p>
+            <p className="relative mt-0.5 text-[11px] text-white/80">{t('arena.ludoBody')}</p>
+          </div>
+          <div className="flex items-center justify-between p-3.5">
+            <Button size="sm" onClick={openLudo}>
+              <Plus className="h-3.5 w-3.5" /> {t('arena.newLudo')}
+            </Button>
+            <span className="text-[10px] font-semibold text-ink-400">{t('arena.serverRoll')}</span>
+          </div>
+        </div>
+      </div>
+
       <div className="card flex flex-col gap-2.5 border-amber-200 bg-gradient-to-r from-amber-50 to-white p-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div>
           <p className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
@@ -394,9 +646,107 @@ function GamesTab() {
           </p>
           <p className="mt-0.5 text-[11px] text-amber-700">{t('arena.challengeBody')}</p>
         </div>
-        <Button size="sm" variant="gold" onClick={createChallenge} className="sm:w-auto w-full">
+        <Button size="sm" variant="gold" onClick={openChallenge} className="sm:w-auto w-full">
           <Sparkles className="h-3.5 w-3.5" /> {t('arena.unlockChallenge')}
         </Button>
+      </div>
+
+      <div>
+        <SectionHeading title={t('arena.challenges')} hint={t('arena.challengesHint')} />
+        {challengesBlocked ? (
+          <p
+            role="alert"
+            className="rounded-xl bg-rose-50 px-3 py-2.5 text-[11px] font-semibold text-rose-600 dark:bg-rose-900/20 dark:text-rose-200"
+          >
+            {t('arena.needMigration12')}
+          </p>
+        ) : challenges === null ? (
+          <p className="rounded-xl bg-ink-50 px-3 py-2.5 text-[11px] text-ink-500">{t('app.loading')}</p>
+        ) : challenges.length === 0 ? (
+          <div className="card p-5">
+            <EmptyState
+              icon={<Swords className="h-4 w-4" />}
+              title={t('arena.noChallenges')}
+              body={t('arena.noChallengesBody')}
+            />
+          </div>
+        ) : (
+          <div className="hud-panel divide-y divide-ink-100">
+            {challenges.map((challenge) => {
+              const iAmOpponent = challenge.opponent_mess_id === ws.mess.id
+              const iAmChallenger = challenge.challenger_mess_id === ws.mess.id
+              return (
+                <div key={challenge.id} className="space-y-2 p-3.5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-ink-900">
+                        {challenge.challenger_mess_name}{' '}
+                        <span className="text-ink-300">vs</span> {challenge.opponent_mess_name}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-ink-500">
+                        <span className="font-bold text-ink-600">{t('arena.challenger')}:</span>{' '}
+                        {teamNames(challenge.challenger_team)}
+                      </p>
+                      <p className="text-[11px] text-ink-500">
+                        <span className="font-bold text-ink-600">{t('arena.rival')}:</span>{' '}
+                        {teamNames(challenge.opponent_team)}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <Pill
+                        tone={
+                          challenge.status === 'active'
+                            ? 'brand'
+                            : challenge.status === 'finished'
+                              ? 'success'
+                              : challenge.status === 'declined'
+                                ? 'danger'
+                                : 'neutral'
+                        }
+                      >
+                        {challenge.status === 'open'
+                          ? t('arena.waitingRival')
+                          : challenge.status === 'active'
+                            ? t('arena.open')
+                            : challenge.status === 'finished'
+                              ? t('arena.scored')
+                              : t('arena.declined')}
+                      </Pill>
+                      <span className="font-mono text-[10px] text-ink-400">{challenge.code}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {challenge.status === 'active' && challenge.room ? (
+                      <Button size="sm" onClick={() => void openChallengeRoom(challenge)}>
+                        <Swords className="h-3.5 w-3.5" /> {t('arena.openRoom')}
+                      </Button>
+                    ) : null}
+                    {challenge.status === 'open' && iAmOpponent ? (
+                      <>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setAccepting(challenge)
+                            setAcceptTeam([user.id])
+                          }}
+                        >
+                          <Check className="h-3.5 w-3.5" /> {t('arena.accept')}
+                        </Button>
+                        <Button size="sm" variant="danger" onClick={() => void declineChallengeNow(challenge)}>
+                          {t('arena.decline')}
+                        </Button>
+                      </>
+                    ) : null}
+                    {challenge.status === 'open' && iAmChallenger ? (
+                      <span className="text-[10px] font-semibold text-ink-400">{t('arena.challengeWaiting')}</span>
+                    ) : null}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       <div>
@@ -429,16 +779,29 @@ function GamesTab() {
                         : 'bg-gradient-to-br from-amber-400 to-flame-500 text-white'
                     }`}
                   >
-                    {room.game_type === 'chess' ? <Swords className="h-4 w-4" /> : <Crown className="h-4 w-4" />}
+                    {room.game_type === 'chess' ? (
+                      <Swords className="h-4 w-4" />
+                    ) : room.game_type === 'ludo' ? (
+                      <Dices className="h-4 w-4" />
+                    ) : room.game_type === 'hand_cricket' ? (
+                      <Target className="h-4 w-4" />
+                    ) : (
+                      <Crown className="h-4 w-4" />
+                    )}
                   </span>
                   <div>
                     <p className="text-xs font-bold text-ink-900">
-                      {room.game_type === 'chess' ? t('arena.chessTitle') : t('arena.challengeRoom')}{' '}
+                      {roomTitle(room.game_type)}{' '}
                       <span className="font-mono text-[10px] text-ink-400">{room.code}</span>
                     </p>
                     <p className="text-[10px] text-ink-400">
                       {t('arena.updated', { status: room.status, when: timeAgo(room.updated_at) })}
                     </p>
+                    {roomRoster(room) ? (
+                      <p className="mt-0.5 truncate text-[10px] font-semibold text-ink-400">
+                        {t('arena.withPlayers', { names: roomRoster(room) })}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -455,7 +818,13 @@ function GamesTab() {
         </div>
       </div>
 
-      <Modal open={Boolean(activeRoom)} onClose={() => setRoomId(null)} title={activeRoom?.game_type === 'challenge' ? t('arena.challengeRoom') : t('arena.chessTitle')} subtitle={activeRoom ? t('arena.roomCode', { code: activeRoom.code }) : undefined} wide>
+      <Modal
+        open={Boolean(activeRoom)}
+        onClose={() => setRoomId(null)}
+        title={activeRoom ? roomTitle(activeRoom.game_type) : t('arena.openRooms')}
+        subtitle={activeRoom ? t('arena.roomCode', { code: activeRoom.code }) : undefined}
+        wide
+      >
         <Suspense
           fallback={
             <div className="flex items-center justify-center py-10">
@@ -463,12 +832,252 @@ function GamesTab() {
             </div>
           }
         >
-          {activeRoom ? <ChessGame room={activeRoom} /> : null}
+          {activeRoom?.game_type === 'ludo' ? (
+            <LudoGame room={activeRoom} />
+          ) : activeRoom?.game_type === 'hand_cricket' ? (
+            <HandCricket room={activeRoom} />
+          ) : activeRoom ? (
+            <ChessGame room={activeRoom} />
+          ) : null}
         </Suspense>
       </Modal>
 
       <Modal open={diceOpen} onClose={() => setDiceOpen(false)} title={t('arena.diceTitle')} subtitle={t('arena.diceSub')}>
         <DiceDuel onComplete={finishDice} />
+      </Modal>
+
+      <Modal
+        open={cricketOpen}
+        onClose={() => setCricketOpen(false)}
+        title={t('arena.handCricketTitle')}
+        subtitle={t('arena.chooseSeats')}
+      >
+        <div className="space-y-3">
+          <p className="text-[11px] text-ink-500">{t('arena.ballHint')}</p>
+          <div className="space-y-2">
+            {activeMembers.map((member) => {
+              const picked = cricketSeats.includes(member.user_id)
+              return (
+                <button
+                  key={member.user_id}
+                  onClick={() => toggleSeat(cricketSeats, setCricketSeats, member.user_id, 2)}
+                  className={`flex w-full min-h-11 items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                    picked ? 'border-brand-400 bg-brand-50' : 'border-ink-200 hover:border-brand-300'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Avatar name={memberName(member)} url={memberAvatar(member)} frame={member.profile.avatar_frame} size="sm" />
+                    <span className="text-xs font-bold text-ink-800">{memberName(member)}</span>
+                  </span>
+                  {picked ? <Check className="h-4 w-4 text-brand-600" /> : null}
+                </button>
+              )
+            })}
+          </div>
+          {migrationNeeded ? (
+            <p
+              role="alert"
+              className="rounded-lg bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-600 dark:bg-rose-900/20 dark:text-rose-200"
+            >
+              {t('arena.needMigration')}
+            </p>
+          ) : (
+            <p className="text-[10px] text-ink-400">{t('arena.needMigration')}</p>
+          )}
+          <Button className="w-full" onClick={startCricket} disabled={busy || !cricketSeats.length}>
+            {t('arena.startGame')}
+          </Button>
+        </div>
+      </Modal>
+
+      <Modal open={ludoOpen} onClose={() => setLudoOpen(false)} title={t('arena.ludoTitle')} subtitle={t('arena.chooseSeats')}>
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            {(['duo', 'squad'] as const).map((mode) => (
+              <button
+                key={mode}
+                onClick={() => setLudoMode(mode)}
+                className={`min-h-11 rounded-xl border px-3 py-2 text-left text-[11px] font-bold transition ${
+                  ludoMode === mode ? 'border-brand-400 bg-brand-50 text-brand-800' : 'border-ink-200 text-ink-500'
+                }`}
+              >
+                {mode === 'duo' ? t('arena.duoHint') : t('arena.squadHint')}
+              </button>
+            ))}
+          </div>
+          <div className="space-y-2">
+            {activeMembers.map((member) => {
+              const picked = ludoSeats.includes(member.user_id)
+              return (
+                <button
+                  key={member.user_id}
+                  onClick={() => toggleSeat(ludoSeats, setLudoSeats, member.user_id, ludoMode === 'duo' ? 2 : 4)}
+                  className={`flex w-full min-h-11 items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                    picked ? 'border-brand-400 bg-brand-50' : 'border-ink-200 hover:border-brand-300'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Avatar name={memberName(member)} url={memberAvatar(member)} frame={member.profile.avatar_frame} size="sm" />
+                    <span className="text-xs font-bold text-ink-800">{memberName(member)}</span>
+                    {ludoSeats.indexOf(member.user_id) >= 0 && ludoMode === 'duo' ? (
+                      <Pill tone="brand">{t('arena.partnerTag')}</Pill>
+                    ) : null}
+                  </span>
+                  {picked ? <Check className="h-4 w-4 text-brand-600" /> : null}
+                </button>
+              )
+            })}
+          </div>
+          <p className="text-[10px] text-ink-400">{t('arena.ludoHint')}</p>
+          {migrationNeeded ? (
+            <p
+              role="alert"
+              className="rounded-lg bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-600 dark:bg-rose-900/20 dark:text-rose-200"
+            >
+              {t('arena.needMigration')}
+            </p>
+          ) : (
+            <p className="text-[10px] text-ink-400">{t('arena.needMigration')}</p>
+          )}
+          <Button className="w-full" onClick={startLudo} disabled={busy || !ludoSeats.length}>
+            {t('arena.startGame')}
+          </Button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={challengeOpen}
+        onClose={() => setChallengeOpen(false)}
+        title={t('arena.challengeTitle')}
+        subtitle={t('arena.challengeSub')}
+        footer={
+          <div className="flex gap-2">
+            <Button variant="secondary" className="flex-1" onClick={() => setChallengeOpen(false)}>
+              {t('arena.cancel')}
+            </Button>
+            <Button
+              className="flex-1"
+              loading={busy}
+              disabled={challengeCode.trim().length < 4 || challengeTeam.length !== 2}
+              onClick={sendChallenge}
+            >
+              {t('arena.sendChallenge')}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <label className="label">{t('arena.rivalCode')}</label>
+            <input
+              className="field font-mono uppercase tracking-widest"
+              maxLength={8}
+              placeholder="ABC123"
+              value={challengeCode}
+              onChange={(event) => setChallengeCode(event.target.value.toUpperCase())}
+            />
+          </div>
+          <div>
+            <p className="label">{t('arena.yourTeam')}</p>
+            <p className="mb-1.5 text-[10px] leading-relaxed text-ink-400">{t('arena.teamHint')}</p>
+            <div className="space-y-2">
+              {activeMembers.map((member) => {
+                const picked = challengeTeam.includes(member.user_id)
+                return (
+                  <button
+                    key={member.user_id}
+                    type="button"
+                    onClick={() => toggleSeat(challengeTeam, setChallengeTeam, member.user_id, 2)}
+                    className={`flex min-h-11 w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                      picked ? 'border-brand-400 bg-brand-50' : 'border-ink-200 hover:border-brand-300'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Avatar name={memberName(member)} url={memberAvatar(member)} frame={member.profile.avatar_frame} size="sm" />
+                      <span className="text-xs font-bold text-ink-800">{memberName(member)}</span>
+                    </span>
+                    {picked ? <Check className="h-4 w-4 text-brand-600" /> : null}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+          {challengesBlocked ? (
+            <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-600 dark:bg-rose-900/20 dark:text-rose-200">
+              {t('arena.needMigration12')}
+            </p>
+          ) : null}
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(accepting)}
+        onClose={() => {
+          setAccepting(null)
+          setAcceptTeam([])
+        }}
+        title={t('arena.accept')}
+        subtitle={accepting ? `${accepting.challenger_mess_name} vs ${accepting.opponent_mess_name}` : undefined}
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => {
+                setAccepting(null)
+                setAcceptTeam([])
+              }}
+            >
+              {t('arena.cancel')}
+            </Button>
+            <Button className="flex-1" loading={busy} disabled={acceptTeam.length !== 2} onClick={acceptChallengeNow}>
+              {t('arena.acceptTeam')}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-[11px] text-ink-500">{t('arena.teamHint')}</p>
+          <div className="space-y-2">
+            {activeMembers.map((member) => {
+              const picked = acceptTeam.includes(member.user_id)
+              return (
+                <button
+                  key={member.user_id}
+                  type="button"
+                  onClick={() => toggleSeat(acceptTeam, setAcceptTeam, member.user_id, 2)}
+                  className={`flex min-h-11 w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                    picked ? 'border-brand-400 bg-brand-50' : 'border-ink-200 hover:border-brand-300'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Avatar name={memberName(member)} url={memberAvatar(member)} frame={member.profile.avatar_frame} size="sm" />
+                    <span className="text-xs font-bold text-ink-800">{memberName(member)}</span>
+                  </span>
+                  {picked ? <Check className="h-4 w-4 text-brand-600" /> : null}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(challengeRoom)}
+        onClose={() => setChallengeRoom(null)}
+        title={t('arena.challengeRoom')}
+        subtitle={challengeRoom ? t('arena.roomCode', { code: challengeRoom.code }) : undefined}
+        wide
+      >
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center py-10">
+              <span className="h-6 w-6 animate-spin rounded-full border-2 border-brand-200 border-t-brand-600" />
+            </div>
+          }
+        >
+          {challengeRoom ? <LudoGame room={challengeRoom} /> : null}
+        </Suspense>
       </Modal>
     </div>
   )
@@ -481,6 +1090,8 @@ function GuildTab() {
 
   if (!ws || !user) return null
 
+  const myRole = ws.members.find((member) => member.user_id === user.id)?.role ?? 'member'
+  const canManage = myRole === 'admin' || myRole === 'manager'
   const rank = ws.leaderboard.findIndex((row) => row.is_own) + 1
   const myRow = ws.leaderboard.find((row) => row.is_own)
 
@@ -524,38 +1135,49 @@ function GuildTab() {
 
       <div className="grid gap-3 md:grid-cols-2">
         <div className="card p-4">
-          <SectionHeading title={t('arena.guildBanner')} hint={t('arena.guildBannerHint')} />
-          <div className="grid grid-cols-2 gap-2">
-            {guildBanners.map((banner) => (
-              <button
-                key={banner.id}
-                onClick={() => run(() => backend.updateMess({ guild_banner: banner.id }), 'Guild banner updated')}
-                disabled={busy}
-                className={`overflow-hidden rounded-xl border-2 transition ${
-                  ws.mess.guild_banner === banner.id ? 'border-brand-500' : 'border-transparent hover:border-brand-200'
-                }`}
-              >
-                <span className={`block bg-gradient-to-br ${banner.className} px-3 py-4 text-left text-[10px] font-bold uppercase tracking-wide text-white`}>
-                  {banner.label}
-                </span>
-              </button>
-            ))}
-          </div>
+          <SectionHeading
+            title={canManage ? t('guild.quickChange') : t('arena.guildBanner')}
+            hint={canManage ? t('arena.guildBannerHint') : t('guild.membersOnly')}
+          />
+          {canManage ? (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                {guildBanners.map((banner) => (
+                  <button
+                    key={banner.id}
+                    onClick={() => run(() => backend.updateMess({ guild_banner: banner.id }), t('guild.bannerSaved'))}
+                    disabled={busy}
+                    className={`overflow-hidden rounded-xl border-2 transition ${
+                      ws.mess.guild_banner === banner.id ? 'border-brand-500' : 'border-transparent hover:border-brand-200'
+                    }`}
+                  >
+                    <span className={`block bg-gradient-to-br ${banner.className} px-3 py-4 text-left text-[10px] font-bold uppercase tracking-wide text-white`}>
+                      {banner.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
 
-          <p className="mt-4 text-[10px] font-bold uppercase tracking-wide text-ink-400">{t('arena.emblem')}</p>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {guildEmblems.map((emblem) => (
-              <button
-                key={emblem}
-                onClick={() => run(() => backend.updateMess({ guild_emblem: emblem }), 'Guild emblem updated')}
-                className={`flex h-10 w-10 items-center justify-center rounded-lg border text-lg transition ${
-                  ws.mess.guild_emblem === emblem ? 'border-brand-500 bg-brand-50' : 'border-ink-200 hover:border-brand-300'
-                }`}
-              >
-                {emblem}
-              </button>
-            ))}
-          </div>
+              <p className="mt-4 text-[10px] font-bold uppercase tracking-wide text-ink-400">{t('arena.emblem')}</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {guildEmblems.map((emblem) => (
+                  <button
+                    key={emblem}
+                    onClick={() => run(() => backend.updateMess({ guild_emblem: emblem }), t('guild.emblemSaved'))}
+                    className={`flex h-11 w-11 items-center justify-center rounded-lg border text-lg transition ${
+                      ws.mess.guild_emblem === emblem ? 'border-brand-500 bg-brand-50' : 'border-ink-200 hover:border-brand-300'
+                    }`}
+                  >
+                    {emblem}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className="rounded-xl bg-ink-50 px-3 py-2.5 text-[11px] leading-relaxed text-ink-500">
+              {t('guild.membersOnly')}
+            </p>
+          )}
         </div>
 
         <div className="card p-4">
@@ -604,6 +1226,8 @@ function GuildTab() {
           )}
         </div>
       </div>
+
+      <GuildLooks />
 
       <div>
         <SectionHeading title={t('arena.leaderboard')} hint={t('arena.leaderboardHint')} />

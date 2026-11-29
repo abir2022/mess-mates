@@ -15,6 +15,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
+import { useMonetization } from '../components/Monetization'
 import { QuestBoard } from '../components/QuestBoard'
 import { ReminderCenter } from '../components/ReminderCenter'
 import { Avatar, Button, Pill, SectionHeading } from '../components/ui'
@@ -27,6 +28,7 @@ import type { BazarDuty } from '../lib/types'
 
 export function Dashboard() {
   const { ws, user, settlement, totals, cycle, cycleId, setCycleId, busy } = useApp()
+  const { isPro, openUpgrade } = useMonetization()
   const { t } = useI18n()
   const [questsOpen, setQuestsOpen] = useState(false)
 
@@ -113,7 +115,9 @@ export function Dashboard() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-0 flex-1 sm:flex-none" data-tour="month">
+          {/* A squeezed month switch reads as "নভে" with no year, which is
+              worse than letting the row wrap on a 360 px phone. */}
+          <div className="relative min-w-[8.5rem] flex-1 sm:min-w-0 sm:flex-none" data-tour="month">
             <select
               value={cycleId ?? ''}
               onChange={(event) => setCycleId(event.target.value)}
@@ -126,6 +130,15 @@ export function Dashboard() {
               ))}
             </select>
           </div>
+          {!isPro ? (
+            <button
+              type="button"
+              onClick={openUpgrade}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-flame-500 px-3.5 py-2.5 text-xs font-extrabold text-ink-900 transition hover:brightness-105"
+            >
+              <Crown className="h-3.5 w-3.5" /> {t('dash.goPro')}
+            </button>
+          ) : null}
           <Link
             to="/settlement"
             className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-brand-700"
@@ -507,6 +520,23 @@ export function Dashboard() {
           </div>
         </div>
       </div>
+
+      {!isPro ? (
+        <div className="card flex flex-col gap-3 border-amber-200 bg-gradient-to-r from-amber-50 to-white p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+              <Crown className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="text-sm font-extrabold text-amber-900">{t('dash.goProTitle')}</p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-amber-700">{t('dash.goProBody')}</p>
+            </div>
+          </div>
+          <Button variant="gold" className="sm:w-auto" onClick={openUpgrade}>
+            <Crown className="h-4 w-4" /> {t('dash.goPro')}
+          </Button>
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ink-100 bg-white px-4 py-3">
         <p className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-500">

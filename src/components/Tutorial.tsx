@@ -18,6 +18,7 @@ export function Tutorial({ id, open, onClose }: { id: TourId; open: boolean; onC
   const [rect, setRect] = useState<DOMRect | null>(null)
   const [desktop, setDesktop] = useState(false)
   const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null)
+  const [spot, setSpot] = useState<{ top: number; left: number; width: number; height: number } | null>(null)
   const cardRef = useRef<HTMLDivElement | null>(null)
 
   const total = steps.length
@@ -83,43 +84,54 @@ export function Tutorial({ id, open, onClose }: { id: TourId; open: boolean; onC
   }, [open, index])
 
   useLayoutEffect(() => {
-    if (!desktop) {
-      setPos(null)
-      return
-    }
+    const card = cardRef.current
     const width = Math.min(CARD_W, window.innerWidth - 32)
-    const height = cardRef.current?.offsetHeight ?? 240
+    const height = card?.offsetHeight ?? 240
     const vw = window.innerWidth
     const vh = window.innerHeight
-    if (!rect) {
+
+    if (!desktop) {
+      setPos(null)
+    } else if (!rect) {
       setPos({ top: Math.max(16, (vh - height) / 2), left: (vw - width) / 2, width })
+    } else {
+      const left = Math.min(Math.max(16, rect.left + rect.width / 2 - width / 2), vw - width - 16)
+      const top =
+        rect.bottom + 16 + height < vh - 16
+          ? rect.bottom + 16
+          : Math.max(16, Math.min(rect.top - height - 16, vh - height - 16))
+      setPos({ top, left, width })
+    }
+
+    // The cut-out is clipped to the band the user can actually see: below the
+    // sticky phone header and above the sheet. Without this a tall section (the
+    // squad grid, the members list) leaves a hole bigger than the screen, so no
+    // frame is visible, and a centred one runs on under the card.
+    if (!open) return
+    if (!rect) {
+      setSpot(null)
       return
     }
-    const left = Math.min(Math.max(16, rect.left + rect.width / 2 - width / 2), vw - width - 16)
-    const top =
-      rect.bottom + 16 + height < vh - 16
-        ? rect.bottom + 16
-        : Math.max(16, Math.min(rect.top - height - 16, vh - height - 16))
-    setPos({ top, left, width })
-  }, [desktop, rect, index])
+    const topLimit = desktop ? 8 : Math.max(8, (document.querySelector('header')?.getBoundingClientRect().bottom ?? 0) + 4)
+    const bottomLimit = desktop ? vh - 16 : (card?.getBoundingClientRect().top ?? vh) - 10
+    const top = Math.max(rect.top - 6, topLimit)
+    const bottom = Math.min(rect.bottom + 6, bottomLimit)
+    const left = Math.max(rect.left - 6, 8)
+    const right = Math.min(rect.right + 6, document.documentElement.clientWidth - 8)
+    setSpot(bottom - top < 44 || right - left < 64 ? null : { top, left, width: right - left, height: bottom - top })
+  }, [open, desktop, rect, index])
 
   if (!open || !step) return null
 
   const cast = SCENE_COPY[lang].characters[step.who]
   const last = index === total - 1
-  const ringStyle: CSSProperties | undefined = rect
-    ? {
-        top: rect.top - 6,
-        left: rect.left - 6,
-        width: rect.width + 12,
-        height: rect.height + 12,
-        borderRadius: 20,
-      }
+  const ringStyle: CSSProperties | undefined = spot
+    ? { top: spot.top, left: spot.left, width: spot.width, height: spot.height, borderRadius: 20 }
     : undefined
 
   return (
     <>
-      {rect ? <div className="tour-ring" style={ringStyle} aria-hidden="true" /> : null}
+      {spot ? <div className="tour-ring" style={ringStyle} aria-hidden="true" /> : null}
       <div
         ref={cardRef}
         tabIndex={-1}

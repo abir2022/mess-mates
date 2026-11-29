@@ -16,7 +16,9 @@ import {
   Swords,
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
-import { Avatar, CopyButton } from './ui'
+import { useMonetization } from './Monetization'
+import { AccountSheet, type AccountTab } from './AccountSheet'
+import { Avatar, Button, CopyButton } from './ui'
 import { bannerClass } from '../lib/backend'
 import { localDigits, monthTitle } from '../lib/format'
 import { useI18n, type MessageKey } from '../lib/i18n'
@@ -73,6 +75,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
     useApp()
   const { t } = useI18n()
   const { updateReady, reload, dismiss } = usePwaUpdate()
+  const { isPro, openUpgrade } = useMonetization()
+  const [sheet, setSheet] = useState<AccountTab | null>(null)
   const guide = useGuide(ws?.mess.id ?? '')
   if (!ws || !user) return null
 
@@ -92,7 +96,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </div>
         </div>
 
-        <div className={`mt-5 overflow-hidden rounded-2xl bg-gradient-to-br ${bannerClass(ws.mess.guild_banner)} p-3.5 text-white shadow-[0_18px_36px_-26px_rgba(0,0,0,0.9)]`}>
+        <button
+          type="button"
+          onClick={() => setSheet('guild')}
+          aria-label={t('layout.viewGuild')}
+          className={`mt-5 w-full overflow-hidden rounded-2xl bg-gradient-to-br ${bannerClass(ws.mess.guild_banner)} p-3.5 text-left text-white shadow-[0_18px_36px_-26px_rgba(0,0,0,0.9)] transition hover:brightness-110 active:scale-[0.99]`}
+        >
           <div className="flex items-center justify-between">
             <span className="text-2xl leading-none">{ws.mess.guild_emblem}</span>
             <span className="rounded-full bg-black/25 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white/85">
@@ -106,7 +115,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <span>{t('layout.code', { code: ws.mess.invite_code })}</span>
             <CopyButton value={ws.mess.invite_code} label="" />
           </div>
-        </div>
+        </button>
 
         <nav className="mt-5 space-y-1">
           {navItems.map((item) => (
@@ -155,20 +164,27 @@ export function AppLayout({ children }: { children: ReactNode }) {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 p-2.5">
-            <Avatar name={user.full_name} url={user.avatar_url} frame={user.avatar_frame} size="sm" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-bold text-white">{user.full_name}</p>
-              <p className="flex items-center gap-1 text-[11px] font-semibold text-brand-300">
-                <Sparkles className="h-3 w-3" /> {user.xp_points} XP
-              </p>
-            </div>
+          <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 p-1.5">
+            <button
+              type="button"
+              onClick={() => setSheet('you')}
+              aria-label={t('layout.viewAccount')}
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left transition hover:bg-white/5"
+            >
+              <Avatar name={user.full_name} url={user.avatar_url} frame={user.avatar_frame} size="sm" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-bold text-white">{user.full_name}</span>
+                <span className="flex items-center gap-1 text-[11px] font-semibold text-brand-300">
+                  <Sparkles className="h-3 w-3" /> {user.xp_points} XP
+                </span>
+              </span>
+            </button>
             <button
               onClick={signOut}
               disabled={busy}
               title={t('common.signOut')}
               aria-label={t('common.signOut')}
-              className="rounded-lg p-2 text-white/45 transition hover:bg-white/10 hover:text-rose-300"
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-white/45 transition hover:bg-white/10 hover:text-rose-300"
             >
               <LogOut className="h-4 w-4" />
             </button>
@@ -180,6 +196,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 <Crown className="h-3.5 w-3.5" /> {t('layout.goPro')}
               </p>
               <p className="mt-1 text-[11px] leading-relaxed text-white/55">{t('layout.goProBody')}</p>
+              <Button variant="gold" size="sm" className="mt-2 w-full" onClick={openUpgrade}>
+                <Crown className="h-3.5 w-3.5" /> {t('layout.goPro')}
+              </Button>
+            </div>
+          ) : isPro ? (
+            <div className="flex items-center justify-center gap-1.5 rounded-xl border border-amber-300/20 bg-amber-400/10 px-3 py-2 text-[11px] font-bold text-amber-200">
+              <Crown className="h-3.5 w-3.5" /> {t('layout.proGuild')}
             </div>
           ) : null}
         </div>
@@ -187,15 +210,20 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
       <div className="flex min-h-dvh w-full min-w-0 flex-col">
         <header className="app-rail no-print sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2.5 text-white md:hidden">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <img src="/logo.png" alt="Mess Mates" className="h-9 w-9 rounded-lg object-cover ring-1 ring-white/20" />
-            <div className="min-w-0 leading-tight">
-              <p className="truncate text-sm font-extrabold text-white">{ws.mess.name}</p>
-              <p className="truncate text-[11px] font-semibold text-white/55">
+          <button
+            type="button"
+            onClick={() => setSheet('guild')}
+            aria-label={t('layout.viewGuild')}
+            className="flex min-w-0 items-center gap-2.5 rounded-lg text-left transition active:scale-[0.99]"
+          >
+            <img src="/logo.png" alt="Mess Mates" className="h-9 w-9 shrink-0 rounded-lg object-cover ring-1 ring-white/20" />
+            <span className="min-w-0 leading-tight">
+              <span className="block truncate text-sm font-extrabold text-white">{ws.mess.name}</span>
+              <span className="block truncate text-[11px] font-semibold text-white/55">
                 {ws.mess.guild_emblem} {localDigits(ws.mess.guild_points.toLocaleString())} pts
-              </p>
-            </div>
-          </div>
+              </span>
+            </span>
+          </button>
           <div className="flex shrink-0 items-center gap-1.5 [&_button]:border-white/15 [&_button]:bg-white/10 [&_button]:text-white/80">
             <ThemeToggle />
             <LanguageToggle compactOnMobile />
@@ -211,7 +239,24 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 <Compass className="h-2.5 w-2.5" />
               </span>
             </button>
-            <Avatar name={user.full_name} url={user.avatar_url} frame={user.avatar_frame} size="sm" />
+            <button
+              type="button"
+              onClick={signOut}
+              disabled={busy}
+              title={t('common.signOut')}
+              aria-label={t('common.signOut')}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg active:scale-95 max-md:h-11 max-md:w-11"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSheet('you')}
+              aria-label={t('layout.viewAccount')}
+              className="shrink-0 rounded-full active:scale-95"
+            >
+              <Avatar name={user.full_name} url={user.avatar_url} frame={user.avatar_frame} size="sm" />
+            </button>
           </div>
         </header>
 
@@ -315,6 +360,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       </div>
 
       <Tutorial id={guide.tour ?? guide.screen} open={Boolean(guide.tour)} onClose={guide.close} />
+      <AccountSheet open={sheet !== null} tab={sheet ?? 'you'} onClose={() => setSheet(null)} />
     </div>
   )
 }

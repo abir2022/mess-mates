@@ -6,7 +6,10 @@ import type {
   FixedUtility,
   GameRoom,
   GameType,
+  GuildLook,
+  GuildLookPoll,
   LedgerRow,
+  MessChallenge,
   LiveChange,
   MealField,
   MemberRequestKind,
@@ -19,6 +22,7 @@ import type {
   SplitType,
   Workspace,
 } from './types'
+import type { LudoState } from './games/ludo'
 import { createDemoBackend } from './demo'
 import { createSupabaseBackend } from './supabaseBackend'
 import { outbox, type OutboxOp } from './outbox'
@@ -107,9 +111,47 @@ export interface SettlementRecordInput extends SettlementInput {
   direction: SettlementDirection
 }
 
-export interface GamePatch {  state?: Record<string, unknown>
+export interface GamePatch {
+  state?: Record<string, unknown>
   status?: GameRoom['status']
   winnerUserId?: string | null
+}
+
+/**
+ * A die the server rolled. `authoritative` is false only when the database has
+ * not run migration 011 yet and the fallback rolled it on the device, which the
+ * Arena says out loud instead of pretending the roll was verified.
+ */
+export interface GameRoll {
+  dice: number
+  state: Record<string, unknown>
+  authoritative: boolean
+}
+
+/**
+ * The database predates migration 011, so it has no `hand_cricket` / `ludo`
+ * game type. The Arena turns this into a translated note rather than showing
+ * the raw check-constraint text.
+ */
+export class GamesMigrationError extends Error {
+  constructor() {
+    super('This database needs migration 011 before Hand Cricket or Ludo rooms can open.')
+    this.name = 'GamesMigrationError'
+  }
+}
+
+/**
+ * A newer feature's tables/RPCs are absent because the live project has not run
+ * the named migration by hand yet. Screens turn this into a translated note.
+ */
+export class MigrationError extends Error {
+  readonly migration: number
+
+  constructor(migration: number) {
+    super(`This database needs migration 0${migration} for that feature.`)
+    this.name = 'MigrationError'
+    this.migration = migration
+  }
 }
 
 export interface Backend {
@@ -223,6 +265,36 @@ export interface Backend {
   sendMessage(content: string, isAnnouncement: boolean): Promise<void>
   createGame(type: GameType, state: Record<string, unknown>): Promise<GameRoom>
   updateGame(id: string, patch: GamePatch): Promise<void>
+  /**
+   * Rolls a die on the server and appends it to the room's roll ledger, so a
+   * browser can never choose its own number. Returns null when the database
+   * predates migration 011; the caller may then roll locally for fun.
+   */
+  rollGame(roomId: string): Promise<GameRoll | null>
+  /**
+   * Applies one Ludo move on the server: it checks the turn and the waiting die,
+   * moves the token, resolves the capture and decides the win in the same locked
+   * row, so a browser cannot edit the board. Null before migration 011.
+   */
+  moveGame(roomId: string, tokenId: string): Promise<LudoState | null>
+  /** Passes a turn the server agrees has no legal move. Null before 011. */
+  passGame(roomId: string): Promise<LudoState | null>
+  /** Records the winner and pays the guild points once, server-side. */
+  finishGame(roomId: string, winnerUserId: string | null): Promise<void>
+  /**
+   * Guild appearance votes (migration 012). Any active member can open a vote,
+   * vote once, and apply the winning look after it closes with quorum. A null
+   * list means the project has not run 012 yet.
+   */
+  listGuildLooks(): Promise<GuildLookPoll[] | null>
+  openGuildLook(options: GuildLook[], closesAt: string): Promise<void>
+  voteGuildLook(id: string, optionIndex: number): Promise<void>
+  applyGuildLook(id: string): Promise<GuildLook | null>
+  /** Mess-vs-mess challenges (migration 012). Null when 012 is missing. */
+  listChallenges(): Promise<MessChallenge[] | null>
+  createChallenge(input: { inviteCode: string; team: string[] }): Promise<void>
+  acceptChallenge(id: string, team: string[]): Promise<void>
+  declineChallenge(id: string): Promise<void>
   awardGame(roomId: string): Promise<void>
   createCycle(monthLabel: string): Promise<void>
   setCycleStatus(cycleId: string, status: 'open' | 'closed'): Promise<void>

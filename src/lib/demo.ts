@@ -9,6 +9,8 @@ import type {
   FixedUtility,
   GameRoom,
   GameType,
+  GuildLook,
+  GuildLookPoll,
   JoinRequest,
   LiveChange,
   ManagerTerm,
@@ -16,6 +18,7 @@ import type {
   MemberRequest,
   Mess,
   MessBan,
+  MessChallenge,
   MessMember,
   MessMessage,
   MonthlyCycle,
@@ -41,6 +44,7 @@ import type {
   UtilityInput,
 } from './backend'
 import { managerWinner, pollProgress, removalVerdict } from './governance'
+import { applyMove, createLudo, skipTurn, type LudoState } from './games/ludo'
 import { round2 } from './calc'
 import { monthLabelFor, todayISO } from './format'
 
@@ -69,6 +73,10 @@ interface DemoState {
   depositRequests: DepositRequest[]
   settlements: DuesSettlement[]
   joinRequests?: JoinRequest[]
+  /** Guild appearance votes (migration 012). */
+  lookPolls?: GuildLookPoll[]
+  /** Mess-vs-mess challenges (migration 012). */
+  challenges?: MessChallenge[]
 }
 
 const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 9)}`
@@ -555,6 +563,24 @@ function normalize(parsed: DemoState): DemoState {
       void_reason: row.void_reason ?? '',
     })),
     settlements: parsed.settlements ?? [],
+    lookPolls: parsed.lookPolls ?? [
+      {
+        id: 'look-poll-welcome',
+        mess_id: parsed.mess.id,
+        options: [
+          { banner: parsed.mess.guild_banner, emblem: parsed.mess.guild_emblem },
+          { banner: 'sunrise', emblem: '🔥' },
+          { banner: 'royal', emblem: '🐉' },
+        ],
+        closes_at: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+        created_by: parsed.profile.id,
+        created_at: new Date().toISOString(),
+        applied: false,
+        result_index: null,
+        votes: [],
+      },
+    ],
+    challenges: parsed.challenges ?? [],
     polls: (parsed.polls ?? []).map((poll) => ({
       ...poll,
       kind: poll.kind ?? 'general',
@@ -1260,6 +1286,236 @@ export function createDemoBackend(): Backend {
       const member = state.members.find((entry) => entry.user_id === state.profile.id)
       if (member) member.profile = state.profile
       syncLeaderboardRow()
+      persist()
+    },
+
+    async rollGame(roomId) {
+      const room = state.games.find((game) => game.id === roomId)
+      if (!room || room.status === 'finished') return null
+      const current = room.state as { rolls?: unknown[]; seq?: number; turn?: number }
+      const seq = typeof current.seq === 'number' ? current.seq : 0
+      const dice = 1 + Math.floor(Math.random() * 6)
+      // Demo mode has no server to ask, so the die is honest but unverified. The
+      // Arena labels it instead of implying a signature that does not exist.
+      const nextState: Record<string, unknown> = {
+        ...room.state,
+        dice,
+        seq: seq + 1,
+        rolls: [
+          ...(Array.isArray(current.rolls) ? current.rolls : []),
+          { seq, seat: current.turn ?? 0, dice, by: state.profile.id, at: new Date().toISOString() },
+        ],
+      }
+      room.state = nextState
+      room.status = 'active'
+      room.updated_at = new Date().toISOString()
+      persist()
+      return { dice, state: nextState, authoritative: false }
+    },
+
+        // Demo mode still runs the real rules engine, so the board behaves the same
+    // offline; only the authority differs, and the Arena says so on screen.
+    async moveGame(roomId, tokenId) {
+      const room = state.games.find((game) => game.id === roomId)
+      if (!room || room.status === 'finished') return null
+      const current = room.state as unknown as LudoState
+      const next = applyMove(current, tokenId)
+      if (next === current) return current
+      room.state = next as unknown as Record<string, unknown>
+      room.status = next.phase === 'finished' ? 'finished' : 'active'
+      room.updated_at = new Date().toISOString()
+      persist()
+      return next
+    },
+
+    async passGame(roomId) {
+      const room = state.games.find((game) => game.id === roomId)
+      if (!room || room.status === 'finished') return null
+      const current = room.state as unknown as LudoState
+      const next = skipTurn(current)
+      if (next === current) return current
+      room.state = next as unknown as Record<string, unknown>
+      room.updated_at = new Date().toISOString()
+      persist()
+      return next
+    },
+
+    async finishGame(roomId, winnerUserId) {
+      const room = state.games.find((game) => game.id === roomId)
+      if (!room) return
+      room.status = 'finished'
+      room.winner_user_id = winnerUserId
+      room.updated_at = new Date().toISOString()
+      if (winnerUserId && winnerUserId === state.profile.id && !room.points_awarded) {
+        room.points_awarded = true
+        state.mess.guild_points += 25
+        state.profile.xp_points += 10
+        const member = state.members.find((entry) => entry.user_id === state.profile.id)
+        if (member) member.profile = state.profile
+        syncLeaderboardRow()
+      }
+      persist()
+    },
+
+    // ---- Guild look votes (012) -----------------------------------------
+
+    async listGuildLooks() {
+      return state.lookPolls ?? []
+    },
+
+    async openGuildLook(options: GuildLook[], closesAt: string) {
+      if (options.length < 2 || options.length > 4) {
+        throw new Error('A look vote needs two to four options.')
+      }
+      state.lookPolls = state.lookPolls ?? []
+      state.lookPolls.unshift({
+        id: uid('look-poll'),
+        mess_id: state.mess.id,
+        options,
+        closes_at: closesAt,
+        created_by: state.profile.id,
+        created_at: new Date().toISOString(),
+        applied: false,
+        result_index: null,
+        votes: [],
+      })
+      persist()
+    },
+
+    async voteGuildLook(id: string, optionIndex: number) {
+      const poll = (state.lookPolls ?? []).find((entry) => entry.id === id)
+      if (!poll) throw new Error('That look vote does not exist.')
+      if (poll.applied) throw new Error('This look vote is already settled.')
+      if (new Date(poll.closes_at).getTime() <= Date.now()) {
+        throw new Error('Voting on this look has closed.')
+      }
+      const existing = poll.votes.find((vote) => vote.user_id === state.profile.id)
+      if (existing) existing.option_index = optionIndex
+      else poll.votes.push({ user_id: state.profile.id, option_index: optionIndex })
+      persist()
+    },
+
+    async applyGuildLook(id: string) {
+      const poll = (state.lookPolls ?? []).find((entry) => entry.id === id)
+      if (!poll) throw new Error('That look vote does not exist.')
+      if (!poll.applied && new Date(poll.closes_at).getTime() > Date.now()) {
+        throw new Error('This vote is still open.')
+      }
+      const active = state.members.filter((member) => member.status === 'active').length
+      const required = Math.max(1, Math.ceil(active * 0.6))
+      if (!poll.applied && poll.votes.length < required) {
+        throw new Error(`Only ${poll.votes.length} of ${active} mates voted; ${required} votes are needed.`)
+      }
+      const tally = poll.options.map((_, index) => ({
+        index,
+        total: poll.votes.filter((vote) => vote.option_index === index).length,
+      }))
+      const winner = tally.sort((a, b) => b.total - a.total || a.index - b.index)[0]
+      const look = poll.options[winner?.index ?? 0]
+      state.mess.guild_banner = look.banner
+      state.mess.guild_emblem = look.emblem
+      poll.applied = true
+      poll.result_index = winner?.index ?? 0
+      syncLeaderboardRow()
+      persist()
+      return look
+    },
+
+    // ---- Mess-vs-mess challenges (012) ----------------------------------
+
+    async listChallenges() {
+      return (state.challenges ?? []).map((challenge) => ({
+        ...challenge,
+        room: challenge.room
+          ? (state.games.find((room) => room.id === challenge.room?.id) ?? challenge.room)
+          : null,
+      }))
+    },
+
+    async createChallenge({ inviteCode, team }) {
+      if (team.length !== 2 || new Set(team).size !== 2) {
+        throw new Error('Pick exactly two different mates for your team.')
+      }
+      const active = state.members.filter(
+        (member) => member.status === 'active' && member.mess_id === state.mess.id,
+      )
+      if (team.some((id) => !active.some((member) => member.user_id === id))) {
+        throw new Error('Every player on your team must be an active member of your own mess.')
+      }
+      if (inviteCode.trim().toUpperCase() === state.mess.invite_code.toUpperCase()) {
+        throw new Error('That is your own mess code.')
+      }
+      const rival = state.leaderboard.find((row) => row.id !== state.mess.id)
+      const rivalId = rival?.id ?? 'mess-rival'
+      const rivalName = rival?.name ?? 'Rival Mess'
+      const rivalPlayers = [
+        { user_id: `${rivalId}-1`, name: 'Rival captain' },
+        { user_id: `${rivalId}-2`, name: 'Rival mate' },
+      ]
+      const challengeId = uid('challenge')
+      const own = (id: string) => active.find((member) => member.user_id === id)
+      const nameOf = (id: string) => own(id)?.display_name?.trim() || own(id)?.profile.full_name || 'Mate'
+      const look: LudoState = {
+        ...createLudo([team[0], null, team[1], null]),
+        ...({
+          teams: { a: team, b: [] },
+          opponentMessId: rivalId,
+          challengeId,
+          rosters: Object.fromEntries([
+            ...team.map((id) => [id, nameOf(id)] as const),
+            ...rivalPlayers.map((player) => [player.user_id, player.name] as const),
+          ]),
+        } as unknown as Partial<LudoState>),
+      }
+      const room: GameRoom = {
+        id: uid('game'),
+        mess_id: state.mess.id,
+        game_type: 'ludo',
+        code: Math.random().toString(36).slice(2, 8).toUpperCase(),
+        state: look as unknown as Record<string, unknown>,
+        status: 'active',
+        winner_user_id: null,
+        points_awarded: false,
+        created_by: state.profile.id,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }
+      state.games.unshift(room)
+      state.challenges = state.challenges ?? []
+      state.challenges.unshift({
+        id: challengeId,
+        code: Math.random().toString(36).slice(2, 8).toUpperCase(),
+        game_type: 'ludo',
+        status: 'active',
+        challenger_mess_id: state.mess.id,
+        challenger_mess_name: state.mess.name,
+        challenger_team: team.map((id) => ({ user_id: id, name: nameOf(id) })),
+        opponent_mess_id: rivalId,
+        opponent_mess_name: rivalName,
+        opponent_team: rivalPlayers,
+        room,
+        created_by: state.profile.id,
+        created_at: new Date().toISOString(),
+      })
+      persist()
+    },
+
+    async acceptChallenge(id: string, team: string[]) {
+      const challenge = (state.challenges ?? []).find((entry) => entry.id === id)
+      if (!challenge) throw new Error('That challenge does not exist.')
+      if (challenge.status !== 'open') throw new Error('That challenge is no longer open.')
+      if (team.length !== 2 || new Set(team).size !== 2) {
+        throw new Error('Pick exactly two different mates for your team.')
+      }
+      challenge.opponent_team = team.map((userId) => ({ user_id: userId, name: 'Mate' }))
+      challenge.status = 'active'
+      persist()
+    },
+
+    async declineChallenge(id: string) {
+      const challenge = (state.challenges ?? []).find((entry) => entry.id === id)
+      if (!challenge) throw new Error('That challenge does not exist.')
+      challenge.status = 'declined'
       persist()
     },
 
