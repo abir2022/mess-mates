@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import type { MessageKey } from '../i18n'
 import type { GameInvite, GameLobby } from '../types'
+import { publicOrigin } from '../site'
 
 export type LobbyGame = GameLobby['game_type']
 
@@ -17,8 +18,8 @@ export const lobbyUsesBots = (game: LobbyGame) => game === 'ludo' || game === 'h
 
 /** The link that opens the Arena and takes a seat with this code. */
 export function lobbyLink(code: string): string {
-  if (typeof window === 'undefined') return code
-  return `${window.location.origin}${window.location.pathname}#/arena?join=${code}`
+  const origin = publicOrigin()
+  return origin ? `${origin}/#/arena?join=${code}` : code
 }
 
 /** Invites to you whose lobby is still open, newest first. */

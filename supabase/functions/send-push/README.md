@@ -23,8 +23,8 @@ per kind, per Dhaka day in `public.push_deliveries` (migration 010).
 
    `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are supplied by Supabase.
 
-3. Put the **public** key in the web app as `VITE_VAPID_PUBLIC_KEY` (Vercel →
-   Environment Variables, and `.env` locally). Never put the private key in the
+3. Put the **public** key in the web app as `VITE_VAPID_PUBLIC_KEY` (Cloudflare
+   Pages → Settings → Variables and secrets, and `.env` locally). Never put the private key in the
    web app.
 
 4. Deploy:

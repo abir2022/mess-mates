@@ -7,6 +7,7 @@ import { LogoMark } from '../components/LogoMark'
 import { settleUpPlan, settleUpState } from '../lib/calc'
 import { formatMeals, money, monthTitle } from '../lib/format'
 import { downloadSettlementPdf } from '../lib/pdf'
+import { publicHost } from '../lib/site'
 import { memberName } from '../lib/ledger'
 import { useI18n } from '../lib/i18n'
 
@@ -317,7 +318,7 @@ export function Settlement() {
             {new Date().toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })}
           </span>
           <span className="flex items-center gap-1">
-            <Sparkles className="h-3 w-3" /> messguild.app
+            <Sparkles className="h-3 w-3" /> {publicHost()}
           </span>
         </footer>
       </div>

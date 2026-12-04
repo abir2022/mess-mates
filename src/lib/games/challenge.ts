@@ -1,12 +1,13 @@
 import type { MessChallenge } from '../types'
+import { publicOrigin } from '../site'
 
 /** Fired on `window` when a mess-vs-mess challenge row changes (realtime or demo). */
 export const CHALLENGES_CHANGED = 'mm:challenges-changed'
 
 /** The link a rival mess opens to accept a challenge code. */
 export function challengeLink(code: string): string {
-  if (typeof window === 'undefined') return code
-  return `${window.location.origin}${window.location.pathname}#/arena?challenge=${code}`
+  const origin = publicOrigin()
+  return origin ? `${origin}/#/arena?challenge=${code}` : code
 }
 
 /** Six characters from the server's alphabet (no 0/O or 1/I look-alikes). */

@@ -52,7 +52,7 @@ const privacy: Record<Lang, Section[]> = {
     {
       heading: 'Who processes it',
       body: [
-        'Supabase hosts the database, sign-in and private file bucket. Vercel serves the web app. Google provides Google Sign-In and the web fonts. Each processor handles data on our instructions and under its own security terms.',
+        'Supabase hosts the database, sign-in and private file bucket. Cloudflare serves the web app. Google provides Google Sign-In and the web fonts. Each processor handles data on our instructions and under its own security terms.',
         'Within the app, Row-Level Security keeps each mess separate: a member of one mess cannot read another mess’s records. Mess admins can read their own mess’s records and moderation reports. Platform support can read error logs and mess totals to help you.',
       ],
     },
@@ -119,7 +119,7 @@ const privacy: Record<Lang, Section[]> = {
     {
       heading: 'কে প্রক্রিয়া করে',
       body: [
-        'Supabase ডেটাবেস, সাইন-ইন ও ব্যক্তিগত ফাইল বাকেট চালায়। Vercel ওয়েব অ্যাপ পরিবেশন করে। Google গুগল সাইন-ইন ও ওয়েব ফন্ট দেয়। প্রতিটি প্রসেসর আমাদের নির্দেশে এবং নিজের নিরাপত্তা শর্তে তথ্য হ্যান্ডেল করে।',
+        'Supabase ডেটাবেস, সাইন-ইন ও ব্যক্তিগত ফাইল বাকেট চালায়। Cloudflare ওয়েব অ্যাপ পরিবেশন করে। Google গুগল সাইন-ইন ও ওয়েব ফন্ট দেয়। প্রতিটি প্রসেসর আমাদের নির্দেশে এবং নিজের নিরাপত্তা শর্তে তথ্য হ্যান্ডেল করে।',
         'অ্যাপের ভেতরে Row-Level Security প্রতিটি মেস আলাদা রাখে: এক মেসের সদস্য অন্য মেসের রেকর্ড পড়তে পারেন না। মেস অ্যাডমিন নিজের মেসের রেকর্ড ও মডারেশন রিপোর্ট দেখতে পারেন। প্ল্যাটফর্ম সাপোর্ট সহায়তার জন্য error log ও মেসের সারসংক্ষেপ দেখতে পারে।',
       ],
     },

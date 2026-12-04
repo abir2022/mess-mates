@@ -2,7 +2,7 @@
 
 > The single source of truth for engineers taking over this project: what it is, how it is built, how the pieces fit, how to run and deploy it, and what is still missing.
 >
-> Last audited: **29 November 2026** · App version **1.0.0** · Status: **live on Vercel + Supabase, pre-revenue** · Production audit: [`AUDIT.md`](AUDIT.md)
+> Last audited: **29 November 2026** · App version **1.0.0** · Status: **live on Vercel + Supabase, moving the web host to Cloudflare Pages (§12), pre-revenue** · Production audit: [`AUDIT.md`](AUDIT.md)
 
 ---
 
@@ -47,14 +47,15 @@ Node 18+ is required. Bun is only needed for the test runner; the app itself is 
 | **Demo** | `VITE_SUPABASE_URL` **or** `VITE_SUPABASE_PUBLISHABLE_KEY` missing/blank | Everything in `localStorage`, seeded demo mess, one-click demo sign-in, no network |
 | **Live** | Both variables present | Supabase Postgres + Auth + Storage, Google OAuth or email magic link |
 
-Mode selection is a single branch in `src/lib/backend.ts → getBackend()`. There is no build-time flag; Vercel's environment variables decide.
+Mode selection is a single branch in `src/lib/backend.ts → getBackend()`. There is no build-time flag; the web host's environment variables decide.
 
 ### Environment variables
 
 | Name | Where | Purpose | Secret? |
 |---|---|---|---|
-| `VITE_SUPABASE_URL` | `.env` locally; Vercel → Settings → Environment Variables | Supabase project URL | No (public) |
+| `VITE_SUPABASE_URL` | `.env` locally; Cloudflare Pages → Settings → Variables and secrets | Supabase project URL | No (public) |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | same | Supabase anon / publishable key | No (public by design; RLS enforces access) |
+| `VITE_PUBLIC_ORIGIN` | same | The app's public address (`https://messguild.pages.dev`), used in invite texts, game and challenge links, printed footers and the `og:` tags in `index.html`. Unset: links use the address the page was opened from and `index.html` uses the default in `vite.config.ts` | No |
 
 The names are `VITE_`-prefixed because Vite inlines them into the client bundle. **Never put the Supabase `service_role` key, the Google OAuth client secret, a PAT or a payment key in a `VITE_` variable.** `.env`, `.env.demo`, `.env.*` and `client_secret_*.json` are git-ignored; `git ls-files` contains only `.env.example`.
 
@@ -75,7 +76,7 @@ The names are `VITE_`-prefixed because Vite inlines them into the client bundle.
 | PDF | `jspdf` (lazy-imported) | A4 landscape-free portrait layout, multi-page tables |
 | Chess | `chess.js` 1.0 + `react-chessboard` 4.7.3 (MIT) | chess.js checks the rules; react-chessboard draws the board (drag, tap, promotion). 4.x because 5.x needs React 19. The bot is our own (`src/lib/games/chessBot.ts`) |
 | Tests | `bun:test` | 5 files, 31 tests |
-| Hosting | Vercel (static) | Auto-deploy from `main` |
+| Hosting | Cloudflare Pages (static; Vercel until cutover) | Auto-deploy from `main`; `public/_headers`, `public/_redirects`, `public/404.html` |
 | Fonts | Google Fonts: Plus Jakarta Sans, Hind Siliguri | loaded in `index.html` |
 
 No CSS framework beyond Tailwind, no component library, no i18n library, no global state library, no ORM, no server code.
@@ -321,7 +322,7 @@ Splash (AppContext.ready=false)
    └─ user + workspace ──► AppLayout + routes
 ```
 
-- Google OAuth redirects back to `window.location.origin + window.location.pathname`; because of HashRouter the path is `/`, so `https://mess-mates.vercel.app/`.
+- Google OAuth redirects back to `window.location.origin + window.location.pathname`; because of HashRouter the path is `/`, so `https://messguild.pages.dev/` (Vercel: `https://mess-mates.vercel.app/` until cutover).
 - Email uses `signInWithOtp` (magic link), same redirect.
 - `supabaseBackend.currentUser()` calls `auth.initialize()` first so a failed OAuth redirect surfaces a real error instead of silently returning to login.
 - Profile creation is belt-and-braces: DB trigger + `ensureProfile()` client fallback with three insert attempts (full row, id+name, id only).
@@ -472,11 +473,11 @@ You need a Supabase account and project. The existing project ref is `eyzjjtyujy
    > **Current live project (verified 29 Nov 2026):** `010`, `011` and `012` are applied — `cycle_totals`, `game_roll`, `guild_look_open` and `my_challenges` all exist and answer with their own errors rather than “function not found”. The 27 Nov client predates them; the current bundle from 29 Nov includes them. **`013` is written but not yet applied**: run it before the next deploy, because terms acceptance, free Pro requests, reports, blocks and self-service deletion depend on it. The three live security findings it closes are detailed in [`AUDIT.md`](AUDIT.md); the Play submission steps are in [`PLAY_RELEASE.md`](PLAY_RELEASE.md).
 3. **Auth → Providers → Google**: enable, add the Google client ID/secret from Google Cloud Console. Authorised redirect URI in Google Cloud: `https://<project-ref>.supabase.co/auth/v1/callback`.
 4. **Auth → URL Configuration**:
-   - Site URL: `https://mess-mates.vercel.app`
-   - Redirect URLs: `https://mess-mates.vercel.app/**`, `http://127.0.0.1:5273/**` (and `http://localhost:5273/**` if you use it).
+   - Site URL: `https://messguild.pages.dev` (was `https://mess-mates.vercel.app`; keep its redirect entry until the Vercel project is deleted)
+   - Redirect URLs: `https://messguild.pages.dev/**`, `https://mess-mates.vercel.app/**` (until cutover), `http://127.0.0.1:5273/**` (and `http://localhost:5273/**` if you use it).
 5. **Auth → Email**: magic links use the default Supabase mailer; configure custom SMTP before relying on it for real users (default limits are low).
 6. **Storage**: bucket `deposit-proofs` is created by 002; keep it **private**.
-7. Copy **Project URL** and **anon/publishable key** from Project Settings → API into `.env` / Vercel.
+7. Copy **Project URL** and **anon/publishable key** from Project Settings → API into `.env` / Cloudflare Pages.
 
 Useful verification SQL:
 
@@ -525,10 +526,13 @@ Worker, no server route. Cloudflare Pages Free is enough (unlimited static reque
 bandwidth). Supabase stays the backend; only the web host changes.
 
 - Repo: `github.com/abir2022/messguild` (branch `main`).
-- Pages project: connect the repo, production branch `main`, build command `npm run build`,
-  output directory `dist`, framework preset **Vite**, Node 20+.
-- Environment variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (plus the
-  optional `VITE_SUPPORT_*`, `VITE_VAPID_PUBLIC_KEY`, `VITE_APP_VERSION`) go in
+- Pages project `messguild` (address `https://messguild.pages.dev`): connect the repo,
+  production branch `main`, framework preset **None**, build command
+  `bun install --frozen-lockfile && bun run build`, output directory `dist`, variables
+  `BUN_VERSION=1.4.4` (or newer) and `NODE_VERSION=22`. The repo has `bun.lock` and no
+  `package-lock.json`, so the install is spelled out rather than left to detection.
+- Environment variables `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` and
+  `VITE_PUBLIC_ORIGIN` (plus the optional `VITE_SUPPORT_*`, `VITE_VAPID_PUBLIC_KEY`, `VITE_APP_VERSION`) go in
   **Pages → Settings → Variables and secrets** for Production and Preview. They are baked
   into the bundle at build time, so changing one needs a new deploy.
 - `public/_headers` carries the security headers, the CSP and `immutable` caching for
@@ -536,11 +540,19 @@ bandwidth). Supabase stays the backend; only the web host changes.
   `window.location.pathname` (`/privacy`, `/terms`, `/delete-account`, `/signin`). Vite copies
   both into `dist/` and Pages parses them from the output root — a `_headers` left in the repo
   root or read from `public/` at deploy time is silently ignored. There is no catch-all rule,
-  so a missing asset still returns 404 instead of HTML.
+  and `public/404.html` exists, which turns off Pages' single-page fallback: a missing asset
+  returns a real 404 (that page) instead of index.html.
 - `HashRouter` means every in-app route is `/#/…` and never hits the host; only the four native
   paths above need a rule.
-- Preview deployments get `<hash>.<project>.pages.dev`. If you sign in from a preview, add that
-  origin to Supabase redirect URLs first.
+- The rewrite target in `_redirects` is `/`, not `/index.html`: Pages answers `/index.html`
+  with a 308 to `/`, so a rule pointing there would redirect `/privacy` to the home page.
+  Checked with `bunx wrangler@4 pages dev dist` (no sign-in needed): the four paths return
+  200 with the path kept, unknown paths and missing assets return 404 with `404.html`, and
+  the CSP, HSTS, `immutable` and `sw.js` `no-cache` headers match `vercel.json`.
+- Preview deployments get `<hash>.<project>.pages.dev` and use the **live** Supabase project.
+  Set Settings → Builds → Branch control → preview branches to **None** until there is a
+  staging Supabase project. If you sign in from a preview, add that origin to Supabase
+  redirect URLs first.
 - `vercel.json` and the Vercel project are still live while the Pages URL is being verified.
   Keep `vercel.json` until the cutover is checked, otherwise the next Vercel deploy loses the
   CSP and headers. Delete it (and the Vercel project) in the last cutover step.
@@ -559,10 +571,10 @@ bandwidth). Supabase stays the backend; only the web host changes.
    `cache-control: public, max-age=31536000, immutable`.
 5. Open `/privacy`, `/terms`, `/delete-account` and `/signin` directly (not hash links) and
    sign in with Google and with an email magic link.
-6. Replace the `mess-mates.vercel.app` origin in `index.html` (og/twitter tags), `src/lib/i18n.ts`
-   (invite text), `src/pages/Legal.tsx` (processor list: Cloudflare instead of Vercel),
-   `PLAY_RELEASE.md` (asset links, privacy and deletion URLs), `AUDIT.md`, `PROJECT.md`,
-   `Documentation/` and `public/manifest.webmanifest` if it carries the origin.
+6. Done in code (4 Dec 2026): the origin comes from `VITE_PUBLIC_ORIGIN` (`src/lib/site.ts`,
+   `__PUBLIC_ORIGIN__` in `index.html`), the legal pages name Cloudflare, and
+   `PLAY_RELEASE.md` uses `messguild.pages.dev`. `AUDIT.md` keeps the Vercel address because
+   it records what was audited. The manifest uses relative paths only.
 7. Then delete `vercel.json`, remove the Vercel project and confirm the Pages URL still serves
    the headers.
 
@@ -596,7 +608,7 @@ bandwidth). Supabase stays the backend; only the web host changes.
 
 ### Rotating credentials
 
-1. Supabase → Settings → API → rotate anon key if abused; update Vercel env; redeploy.
+1. Supabase → Settings → API → rotate anon key if abused; update the Cloudflare Pages variable; redeploy.
 2. Google Cloud → Credentials → rotate the OAuth client secret; update Supabase provider settings (never the repo).
 3. GitHub → Developer settings → revoke old PATs; use a fine-grained token or SSH.
 4. If the repo is public, make it private unless the project is intentionally open source; the anon key is still safe by RLS, but business plans/customer data should not be public.
@@ -663,7 +675,7 @@ Business model in the code:
 12. **No account deletion flow.** Hub only shows a support note; GDPR/data-deletion needs an admin RPC or dashboard process.
 13. **Accessibility not audited**: icon-only buttons have some `title`/`aria-label`, but focus traps, contrast and keyboard navigation in modals/chess have not been verified.
 14. **No error reporting** (Sentry/etc.) and no analytics; crashes only reach `console`.
-15. **No staging environment**; Vercel previews share the production Supabase project unless configured otherwise.
+15. **No staging environment**; Pages preview deployments share the production Supabase project, so preview branches stay off (§12).
 
 ### Verified in this audit
 
@@ -1664,7 +1676,7 @@ This pass implements the rest of the audit: everything that did not need a vendo
 - Realtime subscribes to the 014 tables on the shared channel. It may fail before 014 runs (unverified).
 - Before 013, report, block and Pro requests show a raw "function not found" message.
 - 412 uses of `text-[9–11px]` sit below the 12 px floor. Some toasts are still English-only.
-- Domain: invites and OG use `mess-mates.vercel.app`, while the PDF footer prints `messguild.app`. Choose one. Confirm the `support@messguild.app` inbox exists or set `VITE_SUPPORT_EMAIL`.
+- Domain: resolved — invites, OG tags, game links and the PDF/print footer all use `VITE_PUBLIC_ORIGIN` (`messguild.pages.dev`). Confirm the `support@messguild.app` inbox exists or set `VITE_SUPPORT_EMAIL`.
 - 015 is verified only against PGlite (real Postgres engine, Supabase stub schema). All 15 migrations apply in order, 015 can be re-run safely, and 14 behaviour checks pass. Run it on staging before production.
 
 ## 36. Today card and the guild streak (4 December 2026)
@@ -1814,4 +1826,23 @@ This is the first step of the "game-night shell, ledger-grade core" direction: d
   - Demo at 375 px and 1366×768: Overview, suspending an account (appears in Audit log), App switches showing the notice and "Games are paused" on every page. No horizontal scroll.
   - Not verified: the `event` push path against a deployed function (no VAPID keys here), and 021 on the live project.
 - **Owner to-do list:** `Documentation/OWNER_TODO.md` (local, not committed).
+
+## 44. Moving the web host to Cloudflare Pages (4 December 2026)
+
+The app is moving from Vercel to Cloudflare Pages at `https://messguild.pages.dev`
+before push notifications and the Play package are set up, because both are tied to one
+origin (push subscriptions, `assetlinks.json`, the TWA start URL).
+
+- `src/lib/site.ts`: `publicOrigin()` reads `VITE_PUBLIC_ORIGIN` (no trailing slash) and falls
+  back to the page's own origin; `publicHost()` is the same without `https://`.
+- Users: the invite share text (`share.inviteText`, EN and BN, now with `{link}`), lobby and
+  challenge links (`/#/arena?join=…`, `?challenge=…`), the settlement print footer and the PDF
+  footer use it. Before, they used the Vercel address or the unowned `messguild.app`.
+- `index.html` writes `__PUBLIC_ORIGIN__` in its og/twitter tags; a small plugin in
+  `vite.config.ts` replaces it with `VITE_PUBLIC_ORIGIN` or the default
+  `https://messguild.pages.dev`.
+- `public/404.html`: a bilingual not-found page with a 44 px link home. Its presence makes
+  Pages return a real 404 for missing files instead of index.html.
+- The privacy page names Cloudflare as the web host (EN and BN).
+- The cutover steps are in §12. `vercel.json` stays until the Pages address is verified.
 

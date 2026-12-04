@@ -73,7 +73,7 @@ function Shell() {
 
   // Legal and account-deletion pages stay readable before signing in. They are
   // reached two ways: a hash link inside the SPA (`#/privacy`), and a direct
-  // request to `/privacy` that Vercel rewrites to index.html. HashRouter only
+  // request to `/privacy` that the host rewrites to index.html (public/_redirects). HashRouter only
   // knows the hash, so the native path has to be checked as well.
   const nativePath =
     typeof window === 'undefined' ? '' : window.location.pathname.replace(/\/+$/, '')

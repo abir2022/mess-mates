@@ -1,8 +1,10 @@
 # Cloudflare Pages redirects. Read from the build output root (dist/), so keep it in public/.
 # Only the four native paths App.tsx reads from window.location.pathname. No catch-all:
-# a missing asset must still 404 instead of returning index.html.
+# a missing asset must still 404 (public/404.html) instead of returning index.html.
+# The target is `/`, not `/index.html`: Pages answers /index.html with a 308 to /,
+# which would drop the native path before App.tsx can read it.
 
-/privacy          /index.html  200
-/terms            /index.html  200
-/delete-account   /index.html  200
-/signin           /index.html  200
+/privacy          /  200
+/terms            /  200
+/delete-account   /  200
+/signin           /  200

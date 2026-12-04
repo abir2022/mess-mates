@@ -23,7 +23,7 @@ you start selling something.
 | Reviewers could not sign in | The sign-in card has **Explore the demo — no account needed**, which opens a seeded mess with every screen. Use this in Play Console → App access. |
 | Thin hash-only privacy policy | `/privacy` and `/terms` are full pages (controller, data types, processors, retention, deletion, children, liability), readable signed out, at 14 px with 44 px links. |
 | 500×500 wordmark icon | `icon-512.png` (512×512, opaque), `icon-192.png` and `icon-maskable-512.png` generated from the bowl glyph. Manifest now uses PNG only. |
-| No security headers / SPA deep links 404 | `vercel.json` adds the SPA rewrite plus `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`; hashed assets are immutable. |
+| No security headers / SPA deep links 404 | `public/_headers` and `public/_redirects` (Cloudflare Pages) add the native-path rewrites plus `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`; hashed assets are immutable. |
 | Three live security holes from the audit | Migration `013_play_launch.sql` revokes anon access to `guild_leaderboard`, revokes `join_mess`, and restricts `client_errors` to the signed-in author. |
 
 Terms acceptance is now required before a signed-in account can post
@@ -75,9 +75,13 @@ address; reviewers and users use it for privacy and deletion requests.
 There is no Android SDK or signing key in this workspace, so the `.aab` is built
 on your machine or in the cloud.
 
+The addresses below assume the Cloudflare Pages project is called `messguild`. If it
+has another name (or a custom domain later), use that address everywhere here; the
+package, `assetlinks.json` and the Play listing must all name the same origin.
+
 **Recommended: PWABuilder (no local SDK)**
 
-1. Go to <https://www.pwabuilder.com>, enter `https://mess-mates.vercel.app`.
+1. Go to <https://www.pwabuilder.com>, enter `https://messguild.pages.dev`.
 2. Package for Android:
    - Package ID: `com.nexabro.messguild` (permanent after the first upload)
    - App name: MessGuild
@@ -90,7 +94,7 @@ on your machine or in the cloud.
 
 ```bash
 npm i -g @bubblewrap/cli
-bubblewrap init --manifest https://mess-mates.vercel.app/manifest.webmanifest
+bubblewrap init --manifest https://messguild.pages.dev/manifest.webmanifest
 bubblewrap build
 ```
 
@@ -98,7 +102,7 @@ Use the same package ID and keep the signing key safe.
 
 ### Digital Asset Links (removes the URL bar)
 
-`https://mess-mates.vercel.app/.well-known/assetlinks.json` must list the
+`https://messguild.pages.dev/.well-known/assetlinks.json` must list the
 **Play App Signing** SHA-256, not the upload key. After the first upload, copy it
 from Play Console → Release → Setup → App signing, then add
 `public/.well-known/assetlinks.json`:
@@ -131,12 +135,12 @@ Keep the upload keystore: every future update must be signed with it.
 
 ### Privacy policy
 
-`https://mess-mates.vercel.app/privacy`
+`https://messguild.pages.dev/privacy`
 
 ### Account deletion
 
 - In-app: avatar → **Delete account**
-- Web: `https://mess-mates.vercel.app/delete-account`
+- Web: `https://messguild.pages.dev/delete-account`
 
 ### Data safety (declare at minimum)
 

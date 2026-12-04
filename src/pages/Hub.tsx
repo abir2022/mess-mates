@@ -28,6 +28,7 @@ import {
 import { useApp } from '../context/AppContext'
 import { useMonetization } from '../components/Monetization'
 import { LedgerPanel } from '../components/LedgerPanel'
+import { publicOrigin } from '../lib/site'
 import { Avatar, Button, CopyButton, EmptyState, Modal, Pill, SectionHeading, ShareButton, Tabs } from '../components/ui'
 import { resetDemoData } from '../lib/demo'
 import { findLikelyDuplicates } from '../lib/identity'
@@ -1301,7 +1302,7 @@ function SettingsTab() {
             <div className="flex shrink-0 items-center gap-1">
               <ShareButton
                 title={t('share.inviteTitle')}
-                text={t('share.inviteText', { mess: ws.mess.name, code: ws.mess.invite_code })}
+                text={t('share.inviteText', { mess: ws.mess.name, code: ws.mess.invite_code, link: publicOrigin() })}
                 label={t('share.invite')}
               />
               <CopyButton value={ws.mess.invite_code} label={t('hub.copyCode')} />

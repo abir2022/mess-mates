@@ -1,6 +1,7 @@
 import type { Settlement } from './calc'
 import { getLang } from './i18n'
 import { money, monthTitle } from './format'
+import { publicHost } from './site'
 
 export interface SettlementPdfInput {
   messName: string
@@ -259,7 +260,7 @@ async function downloadVectorPdf(input: SettlementPdfInput): Promise<void> {
   doc.setTextColor(...MUTED)
   const stamp = new Date().toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
   doc.text(`${input.branded ? 'Generated with MessGuild Pro' : 'Generated with MessGuild'} · ${input.generatedBy} · ${stamp}`, margin, footerY)
-  doc.text('messguild.app', pageWidth - margin, footerY, { align: 'right' })
+  doc.text(publicHost(), pageWidth - margin, footerY, { align: 'right' })
 
   const slug = input.monthLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
   doc.save(`messguild-settlement-${slug || 'month'}.pdf`)

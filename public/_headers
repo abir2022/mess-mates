@@ -1,5 +1,5 @@
 # Cloudflare Pages headers. Build output root is dist/, so keep this file in public/.
-# Mirrors the rules in vercel.json while the app moves off Vercel.
+# vercel.json holds the same rules until the Vercel project is deleted; change both until then.
 
 /*
   X-Content-Type-Options: nosniff

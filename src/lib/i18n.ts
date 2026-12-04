@@ -485,7 +485,7 @@ const en = {
   'share.invite': 'Share invite',
   'share.inviteTitle': 'MessGuild invite',
   'share.inviteText':
-    'Join {mess} on MessGuild — invite code {code}. Track meals, bazar and settle the month in one tap: https://mess-mates.vercel.app',
+    'Join {mess} on MessGuild — invite code {code}. Track meals, bazar and settle the month in one tap: {link}',
   'settle.transfers': 'Who pays whom',
   'settle.transfersHint': '{count} payment(s) clear the month — no need to chase everyone.',
   'settle.noTransfers': 'Everyone is settled up — no payments needed.',
@@ -1876,7 +1876,7 @@ const bn: Record<MessageKey, string> = {
   'share.invite': 'আমন্ত্রণ পাঠান',
   'share.inviteTitle': 'মেসগিল্ড আমন্ত্রণ',
   'share.inviteText':
-    'মেসগিল্ডে {mess} মেসে যোগ দিন — ইনভাইট কোড {code}। মিল, বাজার আর মাস শেষের হিসাব এক জায়গায়: https://mess-mates.vercel.app',
+    'মেসগিল্ডে {mess} মেসে যোগ দিন — ইনভাইট কোড {code}। মিল, বাজার আর মাস শেষের হিসাব এক জায়গায়: {link}',
   'settle.transfers': 'কে কাকে টাকা দেবে',
   'settle.transfersHint': '{count}টি পেমেন্টেই মাস শেষ — সবাইকে আলাদা করে ধরতে হবে না।',
   'settle.noTransfers': 'সবাই সমান — কোনো পেমেন্ট লাগবে না।',

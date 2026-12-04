@@ -25,3 +25,6 @@ Documentation/
 Mess_Mates_Business_Plan_and_Analytics.docx
 mess_mates_business_plan.md
 Stage [0-9] *.md
+
+# Cloudflare wrangler local state (pages dev)
+.wrangler
