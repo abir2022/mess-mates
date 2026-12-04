@@ -73,7 +73,7 @@ The names are `VITE_`-prefixed because Vite inlines them into the client bundle.
 | Routing | `react-router-dom` v6, **HashRouter** | URLs like `/#/meals`; no server rewrite rules needed |
 | Backend | Supabase (`@supabase/supabase-js` 2.45) | Postgres, Row Level Security, Auth, Storage |
 | PDF | `jspdf` (lazy-imported) | A4 landscape-free portrait layout, multi-page tables |
-| Chess | `chess.js` 1.0 | Rules/validation only; board is custom React |
+| Chess | `chess.js` 1.0 + `react-chessboard` 4.7.3 (MIT) | chess.js checks the rules; react-chessboard draws the board (drag, tap, promotion). 4.x because 5.x needs React 19. The bot is our own (`src/lib/games/chessBot.ts`) |
 | Tests | `bun:test` | 5 files, 31 tests |
 | Hosting | Vercel (static) | Auto-deploy from `main` |
 | Fonts | Google Fonts: Plus Jakarta Sans, Hind Siliguri | loaded in `index.html` |
@@ -373,7 +373,8 @@ Four tabs share the selected cycle:
    - **Hand Cricket** — 18 balls an innings, same number is out, second side chases. With 016 a new match runs on the server (`cricket_create`, `cricket_pick`): each player picks on their own phone, the picks stay in `game_secrets` until both are in, and nobody can write the match directly. An empty seat is a bot that picks on the server. Older one-phone matches keep the local mode and `game_finish`.
    - **Mess Thief (চোর-পুলিশ)** — 5–7 members, each on their own phone. The server deals one Thief (two at seven), one Police and Mates (মেসমেট), and keeps roles in `thief_roles`. Night: everyone picks someone (so nobody can tell who acted); the Thief's pick goes to bed hungry, the Police learns whether their pick is a thief. Day: everyone votes, the single top vote is out, a tie spares all. Mates win when every thief is out; thieves win when they match everyone else. `thief_me` tells a player only their own role, partner and checks; `thief_act` records a pick and settles the phase when all have picked; the host may `thief_advance` after 90 s. The winning side gets +10 XP each and the mess +25 (within the daily cap). Rules live in `src/lib/games/thief.ts` (mirrored by the demo and `tests/thief.test.ts`).
    - **Dice Duel** was removed (4 Dec 2026): it was a one-phone game anyone could "win".
-       - **Mess Ludo** — four seats in two teams (0 & 2 against 1 & 3), `duo` mode gives two mates two partner seats each, `squad` mode one seat each. The die is **rolled by the database** (`game_roll`) into an append-only ledger, and every move goes through `game_move` / `game_pass`, which check the turn, the die, the capture and the win on a locked row. A guard trigger refuses a browser write to a Ludo room's board, so the client only ever sends a token id. Empty seats are bots and any member's device may drive them.
+       - **Mess Ludo** — four seats in two teams (0 & 2 against 1 & 3), `duo` mode gives two mates two partner seats each, `squad` mode one seat each. The die is **rolled by the database** (`game_roll`) into an append-only ledger, and every move goes through `game_move` / `game_pass`, which check the turn, the die, the capture and the win on a locked row. A guard trigger refuses a browser write to a Ludo room's board, so the client only ever sends a token id. Empty seats are bots. The room's opener plays them; any seated phone takes over if a bot turn sits for 6 s (§39).
+   - **Chess vs bot** (§39) — a local practice game against the computer, Easy / Medium / Hard, saved on the device. No points.
    - **Challenge room** — rewarded-ad gate, then a chess room with a custom title.
 3. **Guild** — guild banner/emblem pickers (any member can change the mess guild identity), avatar frame picker (premium frames gated by Pro or a rewarded ad), global leaderboard from `guild_leaderboard`, own rank.
 
@@ -604,6 +605,7 @@ bandwidth). Supabase stays the backend; only the web host changes.
 | `tests/export.test.ts` | JSON backup envelope, CSV quoting/BOM/rows, filename slugs |
 | `tests/i18n.test.ts` | interpolation, missing placeholders, every key present in Bangla, sample translations differ |
 | `tests/reminders.test.ts` | dues/duty/meals/poll/approval rules, tones/links, outstanding dues ordering, WhatsApp text |
+| `tests/chessBot.test.ts` | chess bot: legal moves at every level, finds mate in one, takes a free queen, null when mated, symmetric evaluation |
 | `tests/thief.test.ts` | Mess Thief role deal, night/day resolution, tied vote, both win conditions, pick validation |
 | `tests/closeOut.test.ts` | close-out warnings (pending bazar, empty month, no deposits), informational dues/credit, transfer count |
 
@@ -764,9 +766,10 @@ colours, so they live as classes in `src/index.css` (section "Game tables"). Eac
 | Class / component | Used by | What it draws |
 |---|---|---|
 | `.game-felt` | lobby covers, Ludo die tray, cricket scoreboard | dark teal table felt with soft top light |
-| `.chess-frame`, `.chess-light/-dark`, `.chess-piece-w/-b`, `.chess-check` | `ChessGame` | wooden board. Both sides use the solid glyphs plus `U+FE0E`, so white pieces are ivory with a dark outline and stay visible on light squares. Also: coordinates, last-move and check highlights, captured pieces, material lead. |
+| `.chess-frame` + `--chess-*` variables | `ChessTable` (room and bot games) | wooden frame around `react-chessboard`. Square colours, last move, selection, legal-move dots, capture rings and check come from `--chess-light/-dark/-last/-pick/-hint/-check` (dark twins in `html.dark`). Player bars show captured pieces and material lead. |
 | `<Die>` (`src/components/game/Die.tsx`) + `.die-*` | `LudoGame` | 3D CSS cube with pips. Bumping `rollKey` adds whole turns, so the cube tumbles into the face the caller (or server) chose. |
-| `.ludo-board`, `.ludo-cell`, `.ludo-pawn(-ready)` | `LudoGame` | yards with nests, start and safe stars, coloured home lanes, a four-triangle home, glossy pawns. Pawns glide between squares, and the ones you can move bob and take taps. |
+| `.ludo-board`, `.ludo-cell`, `.ludo-pawn(-ready)`, `.ludo-yard-active` | `LudoGame` | yards with nests, start and safe stars, coloured home lanes, a four-triangle home, glossy pawns. Pawns hop square by square (`useLudoAnimation`), the ones you can move bob and take taps, and the yard whose turn it is glows. |
+| `.game-thinking` | chess and Ludo player bars | three "thinking" dots for a bot or a mate |
 | `.cricket-ball(-picked)`, `.game-callout` | `HandCricket` | leather-ball number pad and a broadcast scoreboard (overs, "need X off Y", balls this over), with FOUR/SIX/OUT callouts. The batter's pick is never highlighted, so the bowler cannot see it. |
 | `<GameCover>` (`src/components/game/GameCovers.tsx`) | Arena game cards | original mini art per game (chess, thief, cricket, ludo), which replaced the icon-in-gradient headers |
 | `.game-night`, `.game-day`, `.thief-phase` | `MessThief`, Mess Thief lobby card | starry night table and daylight table; a new phase slides in |
@@ -1567,3 +1570,20 @@ This is the first step of the "game-night shell, ledger-grade core" direction: d
   - "Sync rooms", the month "View" button, Privacy and Terms, "Leave this mess", "Request account deletion" and the avatar-frame choices are at least 44 px tall on phones.
   - The noticeboard send button has an accessible name ("Send message").
 - **Live database (read-only check):** migrations 013, 014 and 016 are applied. 015 was not checked, because that needs a write.
+
+---
+
+## 39. Games that fit the PC screen, chess vs bot, a Ludo you can follow (4 December 2026)
+
+- **Why:** on a PC the games opened in a narrow sheet and the board did not fit. Ludo bot turns were invisible or stalled, and chess had no bot.
+- **Game window:** `Modal` has a `game` prop. On phones it is full screen with safe areas; from `sm` it is a large window (`min(94dvh, 980px)` tall, up to 1280 px wide) that does not close on a backdrop click. From `lg` the body does not scroll: the board takes the left column and a side panel the right. `useFitSquare` (`src/components/game/useFitSquare.ts`) sizes a board to the space it has (on phones, the width and the height left after the panel). Hand Cricket and Mess Thief sit in a centred column that scrolls by itself.
+- **Chess** is rebuilt on `react-chessboard` (MIT) around chess.js. One `ChessTable` serves room games and the bot: drag or tap to move, legal-move dots, last move, check, promotion picker, captured pieces, move list, flip. Room games keep the seat lock, sync and checkmate payout from §37.
+- **Chess vs bot** (`ChessBotGame`, Arena chess card → "Play vs bot"): Easy, Medium or Hard, play as White, Black or random, undo, new game. The bot (`src/lib/games/chessBot.ts`) is our own: negamax with alpha-beta, quiescence on captures, piece-square tables, and iterative deepening inside a time budget (about 0.25 s, 0.7 s and 1.5 s). Easier levels add noise but always play a mate. It thinks in a Web Worker (`chessBot.worker.ts`), so the board stays smooth, and falls back to the main thread. Games are saved per user in `localStorage` (`mm_chess_bot_v1:<user>`), and pay no points. GPL engines (Stockfish, chessground) were not used, to keep the app's licence clean.
+- **Ludo** (`LudoGame` + `src/components/ludo/useLudoAnimation.ts`): rules, RPCs and payouts are unchanged (§31).
+  - **Showing each action:** every action shows the state the server returned straight away. Before, each action waited for a full workspace refresh. The newer of that state and the room's state is chosen by `seq`.
+  - **Pawn movement:** pawns hop one square at a time, and a captured pawn goes back to its yard after the hop.
+  - **Bot turns:** a bot thinks for about 0.65 s, rolls, shows the die for 0.75 s, then moves or passes. The room's opener plays the bots. Any seated phone takes over if a bot turn sits for 6 s. A failed bot action refreshes and retries, and after four failures a "Continue" button appears.
+  - **Automatic turns:** with no legal move, your turn passes by itself; with exactly one, the pawn moves by itself.
+  - **On screen:** seat cards follow the board's corners and show how many pawns are home and who is thinking, and a "What just happened" log lists rolls, moves, cuts, pawns home and passes.
+- **Verified:** typecheck, lint (0 errors), 148 tests, audit and build pass. In the demo: chess vs bot, and a Ludo game against three bots played by script for 45 s, at 360 and 375 px (no horizontal scroll) and at 1366×768 (window 1280×722, Ludo board 623 px, nothing scrolls). Not yet played on the live project with two phones.
+

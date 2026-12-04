@@ -70,6 +70,7 @@ export function Modal({
   children,
   footer,
   wide = false,
+  game = false,
 }: {
   open: boolean
   onClose: () => void
@@ -78,6 +79,12 @@ export function Modal({
   children: ReactNode
   footer?: ReactNode
   wide?: boolean
+  /**
+   * A game table: the whole screen on a phone, and on a computer a large window
+   * whose height is fixed to the screen, so a board can size itself to fit
+   * instead of scrolling. A stray click outside does not close a game.
+   */
+  game?: boolean
 }) {
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const closeRef = useRef(onClose)
@@ -133,23 +140,31 @@ export function Modal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-ink-900/50 p-0 backdrop-blur-sm sm:items-center sm:p-4"
-      onClick={onClose}
+      onClick={game ? undefined : onClose}
       role="presentation"
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className={`animate-sheet-up max-h-[92dvh] w-full overflow-y-auto overscroll-contain rounded-t-3xl bg-white shadow-lift outline-none sm:animate-fade-up sm:rounded-3xl ${
-          wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'
-        }`}
+        className={
+          game
+            ? 'animate-sheet-up flex h-[100dvh] w-full flex-col overflow-hidden bg-white shadow-lift outline-none sm:h-[min(94dvh,980px)] sm:max-w-[min(96vw,1280px)] sm:animate-fade-up sm:rounded-3xl'
+            : `animate-sheet-up max-h-[92dvh] w-full overflow-y-auto overscroll-contain rounded-t-3xl bg-white shadow-lift outline-none sm:animate-fade-up sm:rounded-3xl ${
+                wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'
+              }`
+        }
         onClick={(event) => event.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label={title}
       >
-        <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-ink-100 bg-white/95 px-5 pb-3 pt-2 backdrop-blur sm:py-4">
+        <div
+          className={`sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-ink-100 bg-white/95 px-5 backdrop-blur ${
+            game ? 'game-safe-top shrink-0 py-3' : 'pb-3 pt-2 sm:py-4'
+          }`}
+        >
           <div className="min-w-0">
-            <span className="mx-auto mb-2 block h-1.5 w-10 rounded-full bg-ink-200 sm:hidden" />
+            {game ? null : <span className="mx-auto mb-2 block h-1.5 w-10 rounded-full bg-ink-200 sm:hidden" />}
             <h2 className="text-base font-extrabold text-ink-900">{title}</h2>
             {subtitle ? <p className="mt-0.5 text-xs text-ink-500">{subtitle}</p> : null}
           </div>
@@ -157,7 +172,15 @@ export function Modal({
             <X className="h-4 w-4" />
           </IconButton>
         </div>
-        <div className="px-5 py-4">{children}</div>
+        {game ? (
+          // Phones scroll the table; a computer keeps it on one screen and lets
+          // the game decide what scrolls (usually only its side panel).
+          <div className="game-safe-bottom min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5 lg:overflow-hidden lg:py-4">
+            {children}
+          </div>
+        ) : (
+          <div className="px-5 py-4">{children}</div>
+        )}
         {footer ? (
           <div className="sheet-safe sticky bottom-0 border-t border-ink-100 bg-white px-5 py-4">{footer}</div>
         ) : null}

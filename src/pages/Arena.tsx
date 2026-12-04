@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import {
+  Bot,
   Check,
   Crown,
   Dices,
@@ -38,6 +39,7 @@ const ChessGame = lazy(() => import('../components/ChessGame').then((module) => 
 const HandCricket = lazy(() =>
   import('../components/HandCricket').then((module) => ({ default: module.HandCricket })),
 )
+const ChessBotGame = lazy(() => import('../components/chess/ChessBotGame').then((module) => ({ default: module.ChessBotGame })))
 const MessThief = lazy(() => import('../components/MessThief').then((module) => ({ default: module.MessThief })))
 const LudoGame = lazy(() => import('../components/LudoGame').then((module) => ({ default: module.LudoGame })))
 
@@ -367,6 +369,7 @@ function GamesTab() {
   const { t } = useI18n()
   const [roomId, setRoomId] = useState<string | null>(null)
   const [chessOpen, setChessOpen] = useState(false)
+  const [chessBotOpen, setChessBotOpen] = useState(false)
   const [chessSeats, setChessSeats] = useState<string[]>([])
   const [thiefOpen, setThiefOpen] = useState(false)
   const [thiefSeats, setThiefSeats] = useState<string[]>([])
@@ -707,10 +710,14 @@ function GamesTab() {
             </div>
           </div>
           <div className="flex items-center justify-between gap-2 p-3.5">
-            <Button size="sm" variant="secondary" onClick={openChess}>
-              <Plus className="h-3.5 w-3.5" /> {t('arena.newBoard')}
-            </Button>
-            <span className="text-xs font-semibold text-ink-400">{t('arena.winGuild')}</span>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" onClick={openChess}>
+                <Plus className="h-3.5 w-3.5" /> {t('arena.newBoard')}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setChessBotOpen(true)}>
+                <Bot className="h-3.5 w-3.5" aria-hidden="true" /> {t('chessBot.play')}
+              </Button>
+            </div>
           </div>
         </div>
         <div className="card flex flex-col overflow-hidden">
@@ -935,7 +942,7 @@ function GamesTab() {
         onClose={() => setRoomId(null)}
         title={activeRoom ? roomTitle(activeRoom.game_type) : t('arena.openRooms')}
         subtitle={activeRoom ? t('arena.roomCode', { code: activeRoom.code }) : undefined}
-        wide
+        game
       >
         <Suspense
           fallback={
@@ -947,12 +954,29 @@ function GamesTab() {
           {activeRoom?.game_type === 'ludo' ? (
             <LudoGame room={activeRoom} />
           ) : activeRoom?.game_type === 'hand_cricket' ? (
-            <HandCricket room={activeRoom} onOpenRoom={setRoomId} />
+            // The game window does not scroll on PC; these one-column games scroll here.
+            <div className="mx-auto w-full max-w-2xl lg:h-full lg:overflow-y-auto lg:pr-1">
+              <HandCricket room={activeRoom} onOpenRoom={setRoomId} />
+            </div>
           ) : activeRoom?.game_type === 'thief' ? (
-            <MessThief room={activeRoom} />
+            <div className="mx-auto w-full max-w-2xl lg:h-full lg:overflow-y-auto lg:pr-1">
+              <MessThief room={activeRoom} />
+            </div>
           ) : activeRoom ? (
             <ChessGame room={activeRoom} />
           ) : null}
+        </Suspense>
+      </Modal>
+
+      <Modal open={chessBotOpen} onClose={() => setChessBotOpen(false)} title={t('chessBot.title')} subtitle={t('chessBot.subtitle')} game>
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center py-10">
+              <span className="h-6 w-6 animate-spin rounded-full border-2 border-brand-200 border-t-brand-600" />
+            </div>
+          }
+        >
+          {chessBotOpen ? <ChessBotGame /> : null}
         </Suspense>
       </Modal>
 

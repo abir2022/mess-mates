@@ -361,6 +361,14 @@ html.dark [class~='text-emerald-800'] {
   .sheet-safe {
     padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
   }
+
+  /* Full-screen game table on a phone: clear the notch and the home bar. */
+  .game-safe-top {
+    padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+  }
+  .game-safe-bottom {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  }
 }
 
 @media (min-width: 768px) {
@@ -853,7 +861,22 @@ html.dark .game-day {
     #0d3532;
 }
 
-/* Chess */
+/* Chess. The board library takes colours as inline styles, so the squares
+   read these variables and the dark theme only has to swap them. */
+:root {
+  --chess-light: #efd9b4;
+  --chess-dark: #b5814f;
+  --chess-last: rgba(250, 204, 21, 0.45);
+  --chess-pick: rgba(20, 184, 166, 0.5);
+  --chess-hint: rgba(15, 23, 42, 0.28);
+  --chess-check: rgba(239, 68, 68, 0.75);
+}
+html.dark {
+  --chess-light: #d9c19a;
+  --chess-dark: #96683c;
+  --chess-last: rgba(250, 204, 21, 0.4);
+  --chess-hint: rgba(15, 23, 42, 0.38);
+}
 .chess-frame {
   background: linear-gradient(160deg, #6e4527, #4a2b16);
   box-shadow: 0 18px 36px -20px rgba(43, 24, 10, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.14);
@@ -954,10 +977,16 @@ html.dark .ludo-cell { box-shadow: inset 0 0 0 0.5px rgba(203, 219, 227, 0.22); 
     radial-gradient(circle at 35% 28%, rgba(255, 255, 255, 0.85) 0 14%, transparent 36%),
     radial-gradient(circle at 50% 60%, currentColor 0 58%, rgba(0, 0, 0, 0.35) 100%);
   box-shadow: 0 0 0 2px #fff, 0 3px 5px rgba(0, 0, 0, 0.45);
-  transition: left 0.35s ease, top 0.35s ease, transform 0.2s ease;
+  transition: left 0.14s ease-out, top 0.14s ease-out, width 0.2s ease, height 0.2s ease;
 }
 html.dark .ludo-pawn { box-shadow: 0 0 0 2px #0f2b3d, 0 3px 5px rgba(0, 0, 0, 0.6); }
 .ludo-pawn-ready { animation: ludo-ready 1s ease-in-out infinite; }
+/* The yard whose turn it is breathes, so everyone can see who is up. */
+.ludo-yard-active { animation: ludo-yard 1.6s ease-in-out infinite; }
+@keyframes ludo-yard {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.18) saturate(1.15); }
+}
 @keyframes ludo-ready {
   0%, 100% { transform: translate(-50%, -50%) scale(1); }
   50% { transform: translate(-50%, -62%) scale(1.12); }
@@ -1019,7 +1048,30 @@ html.dark .ludo-pawn { box-shadow: 0 0 0 2px #0f2b3d, 0 3px 5px rgba(0, 0, 0, 0.
   .ludo-pawn { transition: none; }
   .die-rolling,
   .ludo-pawn-ready,
+  .ludo-yard-active,
   .game-callout,
   .thief-phase { animation: none; }
   .win-burst { display: none; }
+}
+
+/* "Thinking…" dots for a bot or a mate who has not moved yet. */
+.game-thinking {
+  display: inline-flex;
+  gap: 3px;
+}
+.game-thinking span {
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: game-thinking 1s ease-in-out infinite;
+}
+.game-thinking span:nth-child(2) { animation-delay: 0.15s; }
+.game-thinking span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes game-thinking {
+  0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-3px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .game-thinking span { animation: none; opacity: 0.7; }
 }
