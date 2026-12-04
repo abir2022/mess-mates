@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   BellRing,
   CalendarDays,
+  CalendarPlus,
   Crown,
   Megaphone,
   MessageCircle,
@@ -53,6 +54,10 @@ export function Dashboard() {
   // Every month this member can see belongs to them: an accounting app that
   // hides last quarter's ledger is asking to be distrusted.
   const sortedCycles = [...ws.cycles].sort((a, b) => b.month_label.localeCompare(a.month_label))
+  // A new calendar month with no book of its own yet (month labels are YYYY-MM, Dhaka time).
+  const latestMonth = sortedCycles[0]?.month_label ?? ''
+  const thisMonth = today.slice(0, 7)
+  const newMonth = latestMonth && latestMonth < thisMonth ? thisMonth : null
 
   const dutyToday = ws.duty
     .filter((entry) => entry.status === 'upcoming' && entry.assigned_user_id === user.id)
@@ -162,6 +167,33 @@ export function Dashboard() {
           ) : null}
         </div>
       </div>
+
+      {newMonth ? (
+        // The calendar moved on but the mess is still writing into last month's book.
+        <div role="status" className="card flex flex-col gap-3 border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center dark:border-amber-700/40 dark:bg-amber-900/20">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-400 text-ink-900">
+            <CalendarPlus className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-base font-extrabold text-ink-900 dark:text-ink-100">
+              {t('dash.newMonthTitle', { month: monthTitle(newMonth) })}
+            </p>
+            <p className="mt-0.5 text-sm text-ink-600 dark:text-ink-300">
+              {canManage
+                ? t('dash.newMonthManager', { month: monthTitle(newMonth), last: monthTitle(latestMonth) })
+                : t('dash.newMonthMember', { month: monthTitle(newMonth) })}
+            </p>
+          </div>
+          {canManage ? (
+            <Link
+              to="/hub?tab=settings&focus=months"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700"
+            >
+              {t('dash.newMonthAction', { month: monthTitle(newMonth) })}
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
 
       <TodayCard />
 

@@ -651,7 +651,8 @@ function GamesTab() {
         ? [(state.players as { w?: string }).w ?? null, (state.players as { b?: string }).b ?? null]
         : state.seats
     if (!Array.isArray(seats)) return ''
-    return seats
+    // A duo Ludo player holds two seats; name them once.
+    return [...new Set(seats)]
       .filter((id): id is string => Boolean(id))
       .map((id) => {
         const member = ws.members.find((entry) => entry.user_id === id)
@@ -863,8 +864,8 @@ function GamesTab() {
           title={t('arena.openRooms')}
           hint={t('arena.openRoomsHint')}
           action={
-            <button onClick={() => refresh()} className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-700 hover:text-brand-800">
-              <RefreshCw className="h-3 w-3" /> {t('arena.syncRooms')}
+            <button onClick={() => refresh()} className="-mr-2 inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs font-bold text-brand-700 hover:text-brand-800 sm:min-h-0 sm:py-1">
+              <RefreshCw className="h-3 w-3" aria-hidden="true" /> {t('arena.syncRooms')}
             </button>
           }
         />
@@ -880,9 +881,9 @@ function GamesTab() {
                 onClick={() => setRoomId(room.id)}
                 className="flex w-full items-center justify-between gap-3 p-3.5 text-left transition hover:bg-brand-50/40"
               >
-                <div className="flex items-center gap-2.5">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   <span
-                    className={`flex h-9 w-9 items-center justify-center rounded-xl ${
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
                       room.game_type === 'chess'
                         ? 'bg-gradient-to-br from-brand-500 to-brand-700 text-white'
                         : 'bg-gradient-to-br from-amber-400 to-flame-500 text-white'
@@ -900,8 +901,8 @@ function GamesTab() {
                       <Crown className="h-4 w-4" />
                     )}
                   </span>
-                  <div>
-                    <p className="text-xs font-bold text-ink-900">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-bold text-ink-900">
                       {roomTitle(room.game_type)}{' '}
                       <span className="font-mono text-[10px] text-ink-400">{room.code}</span>
                     </p>
@@ -915,7 +916,7 @@ function GamesTab() {
                     ) : null}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-2">
                   {room.points_awarded ? (
                     <Pill tone="gold">{t('arena.scored')}</Pill>
                   ) : (
@@ -1354,7 +1355,7 @@ function GuildTab() {
               <button
                 key={frame.id}
                 onClick={() => applyFrame(frame.id, frame.premium)}
-                className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                className={`flex min-h-11 items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
                   ws.profile.avatar_frame === frame.id ? 'border-brand-400 bg-brand-50' : 'border-ink-200 hover:border-brand-300'
                 }`}
               >

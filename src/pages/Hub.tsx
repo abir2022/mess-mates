@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   BookOpen,
@@ -53,8 +53,13 @@ import { memberName } from '../lib/ledger'
 
 type HubTab = 'board' | 'roster' | 'council' | 'ledger' | 'settings'
 
+const HUB_TABS: HubTab[] = ['board', 'roster', 'council', 'ledger', 'settings']
+
 export function Hub() {
-  const [tab, setTab] = useState<HubTab>('board')
+  // `/hub?tab=settings` opens a tab directly, e.g. from the new-month reminder on Home.
+  const [params] = useSearchParams()
+  const asked = params.get('tab') as HubTab | null
+  const [tab, setTab] = useState<HubTab>(asked && HUB_TABS.includes(asked) ? asked : 'board')
   const { t } = useI18n()
 
   return (
@@ -290,8 +295,8 @@ function BoardTab() {
                 }
               }}
             />
-            <Button onClick={send} disabled={!content.trim() || busy} loading={busy} className="h-11 shrink-0 px-3">
-              <Send className="h-4 w-4" />
+            <Button onClick={send} disabled={!content.trim() || busy} loading={busy} className="h-11 shrink-0 px-3" aria-label={t('hub.sendMessage')}>
+              <Send className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
@@ -1119,7 +1124,15 @@ function SettingsTab() {
   const [perMessName, setPerMessName] = useState(
     () => ws?.members.find((member) => member.user_id === user?.id)?.display_name ?? '',
   )
-  const [nextMonth, setNextMonth] = useState(monthOptions(4)[1]?.label ?? '')
+  // Suggest the newest month that has no book yet, not a month that already exists.
+  const [nextMonth, setNextMonth] = useState(
+    () =>
+      monthOptions(4).find((option) => !ws?.cycles.some((entry) => entry.month_label === option.label))?.label ??
+      monthOptions(4)[0]?.label ??
+      '',
+  )
+  const [params] = useSearchParams()
+  const focusMonths = params.get('focus') === 'months'
   const [leaving, setLeaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [closing, setClosing] = useState<MonthlyCycle | null>(null)
@@ -1127,6 +1140,16 @@ function SettingsTab() {
   const [errorsBusy, setErrorsBusy] = useState(false)
   const [platformAdmin, setPlatformAdmin] = useState(false)
   const monthChoices = monthOptions(4)
+
+  useEffect(() => {
+    if (!focusMonths) return
+    // After the Layout's scroll-to-top on page change, and after the tab has laid out.
+    const timer = window.setTimeout(
+      () => document.getElementById('hub-months')?.scrollIntoView({ behavior: 'auto', block: 'start' }),
+      350,
+    )
+    return () => window.clearTimeout(timer)
+  }, [focusMonths])
 
   useEffect(() => {
     let cancelled = false
@@ -1356,7 +1379,10 @@ function SettingsTab() {
         </div>
       </div>
 
-      <div className="card p-4">
+      <div
+        id="hub-months"
+        className={`card scroll-mt-24 p-4 ${focusMonths ? 'ring-2 ring-amber-300 dark:ring-amber-500/60' : ''}`}
+      >
         <SectionHeading title={t('hub.cycles')} hint={t('hub.cyclesHint')} />
         <div className="space-y-2">
           {ws.cycles.map((entry) => (
@@ -1368,7 +1394,7 @@ function SettingsTab() {
               </div>
               <div className="flex items-center gap-1.5">
                 <Pill tone={entry.status === 'open' ? 'success' : 'neutral'}>{entry.status}</Pill>
-                <button onClick={() => setCycleId(entry.id)} className="rounded-md px-1.5 py-1 text-[10px] font-bold text-brand-700 hover:bg-brand-50">
+                <button onClick={() => setCycleId(entry.id)} className="min-h-11 min-w-11 rounded-md px-2 text-xs font-bold text-brand-700 hover:bg-brand-50 sm:min-h-0 sm:py-1">
                   {t('hub.view')}
                 </button>
                 {canManage && entry.status === 'open' ? (
@@ -1579,13 +1605,13 @@ function SettingsTab() {
           ) : null}
           <button
             onClick={() => setLeaving(true)}
-            className="mt-3 flex w-full items-center justify-center gap-1 rounded-xl border border-dashed border-ink-200 px-3 py-2 text-[10px] font-bold text-ink-400 transition hover:border-rose-200 hover:text-rose-500"
+            className="mt-3 flex min-h-11 w-full items-center justify-center gap-1 rounded-xl border border-dashed border-ink-200 px-3 py-2 text-xs font-bold text-ink-500 transition hover:border-rose-200 hover:text-rose-500"
           >
             <Trash2 className="h-3 w-3" /> {t('hub.leaveMess')}
           </button>
           <button
             onClick={() => setDeleting(true)}
-            className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-xl border border-dashed border-ink-200 px-3 py-2 text-[10px] font-bold text-ink-400 transition hover:border-rose-200 hover:text-rose-500"
+            className="mt-1.5 flex min-h-11 w-full items-center justify-center gap-1 rounded-xl border border-dashed border-ink-200 px-3 py-2 text-xs font-bold text-ink-500 transition hover:border-rose-200 hover:text-rose-500"
           >
             <ShieldAlert className="h-3 w-3" /> {t('gov.requestDeletion')}
           </button>
@@ -1603,7 +1629,7 @@ function SettingsTab() {
                 resetDemoData()
                 window.location.reload()
               }}
-              className="mt-2 flex w-full items-center justify-center gap-1 rounded-xl border border-dashed border-ink-200 px-3 py-2 text-[10px] font-bold text-ink-400 hover:border-rose-200 hover:text-rose-500"
+              className="mt-2 flex min-h-11 w-full items-center justify-center gap-1 rounded-xl border border-dashed border-ink-200 px-3 py-2 text-xs font-bold text-ink-500 hover:border-rose-200 hover:text-rose-500"
             >
               <Trash2 className="h-3 w-3" /> {t('hub.resetDemo')}
             </button>
@@ -1620,11 +1646,11 @@ function SettingsTab() {
             <p className="text-[10px] font-bold uppercase tracking-wide text-ink-400">
               {t('hub.legalHint')}
             </p>
-            <div className="mt-1 flex flex-wrap gap-3 text-[11px] font-bold">
-              <Link to="/privacy" className="text-brand-700 hover:text-brand-800">
+            <div className="mt-1 flex flex-wrap gap-x-4 text-xs font-bold">
+              <Link to="/privacy" className="inline-flex min-h-11 items-center text-brand-700 hover:text-brand-800 sm:min-h-0 sm:py-1">
                 {t('legal.privacyTitle')}
               </Link>
-              <Link to="/terms" className="text-brand-700 hover:text-brand-800">
+              <Link to="/terms" className="inline-flex min-h-11 items-center text-brand-700 hover:text-brand-800 sm:min-h-0 sm:py-1">
                 {t('legal.termsTitle')}
               </Link>
             </div>

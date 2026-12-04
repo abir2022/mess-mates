@@ -1554,3 +1554,16 @@ This is the first step of the "game-night shell, ledger-grade core" direction: d
 - **Feel:** haptics (`buzz`) and the `WinBurst` celebration in every game. Mess Thief has a tap-to-reveal role card (so a neighbour cannot glance at it), a police notebook, a night/day table, a story log, and a host "move on" button after 90 s.
 - **Demo:** the other demo members play Mess Thief and the second cricket seat as bots, and keep playing to the end if the demo player is knocked out. Demo payouts follow the same two-humans and five-a-day rules.
 - **Verified:** typecheck, lint, 143 tests, audit and build pass. The demo was played in the browser at 360 px and on desktop, in English and Bangla, light and dark: a full Mess Thief game, a two-phone cricket match, and the chess side lock. 016 was verified on PGlite only; run it on staging before production.
+
+---
+
+## 38. New-month reminder and phone fixes from the live check (4 December 2026)
+
+- **New-month reminder (Home):** when the calendar month (Dhaka time) is newer than the mess's latest month, Home shows "{month} has started". A manager gets an "Open {month}" button that goes to `/hub?tab=settings&focus=months`. Hub opens that tab, scrolls to the months box and highlights it. Opening the new month closes the old one for new entries (`createCycle`). Members are asked to remind their manager. The Today card stays hidden until the month is open, because it only shows for the current open month.
+- **Hub deep link:** `/hub?tab=board|roster|council|ledger|settings` opens that tab.
+- **Month picker default:** Hub → Settings now suggests the newest month that has no book yet. Before, it suggested last month, which usually already existed.
+- **Phone fixes found while signed in to the live project:**
+  - In the open game rooms list, long names no longer push "Open" and "Play →" off a 360 px screen, and a duo Ludo player is named once.
+  - "Sync rooms", the month "View" button, Privacy and Terms, "Leave this mess", "Request account deletion" and the avatar-frame choices are at least 44 px tall on phones.
+  - The noticeboard send button has an accessible name ("Send message").
+- **Live database (read-only check):** migrations 013, 014 and 016 are applied. 015 was not checked, because that needs a write.
