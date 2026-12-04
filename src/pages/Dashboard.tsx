@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowUpRight,
   BellRing,
   CalendarDays,
   Crown,
@@ -17,6 +16,7 @@ import {
 import { useApp } from '../context/AppContext'
 import { useMonetization } from '../components/Monetization'
 import { QuestBoard } from '../components/QuestBoard'
+import { TodayCard } from '../components/TodayCard'
 import { ReminderCenter } from '../components/ReminderCenter'
 import { Avatar, Button, Pill, SectionHeading } from '../components/ui'
 import { addDays, formatMeals, localDigits, money, monthTitle, relativeDay, shortDate, todayISO } from '../lib/format'
@@ -113,16 +113,17 @@ export function Dashboard() {
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-        <div>
-          <p className="hud-kicker">
-            {cycle.status === 'open' ? t('dash.liveCycle') : t('dash.archivedCycle')}
-          </p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-ink-900">
+        {/* The mess name and invite code already live in the header and the
+            guild sheet; Home opens on the person and the day, not on metadata. */}
+        <div className="min-w-0">
+          <h1 className="text-xl font-extrabold tracking-tight text-ink-900 sm:text-2xl">
             {t('dash.greeting', { name: firstName })} <span className="animate-float inline-block">👋</span>
           </h1>
-          <p className="mt-1 text-sm text-ink-500">
-            {ws.mess.name} · {monthTitle(cycle.month_label)} · {ws.mess.invite_code}
-          </p>
+          {cycle.status !== 'open' ? (
+            <p className="mt-1">
+              <Pill tone="neutral">{t('dash.archivedCycle')}</Pill>
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {/* A squeezed month switch reads as "নভে" with no year, which is
@@ -149,12 +150,6 @@ export function Dashboard() {
               <Crown className="h-3.5 w-3.5" /> {t('dash.goPro')}
             </button>
           ) : null}
-          <Link
-            to="/settlement"
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-brand-700"
-          >
-            {t('dash.settlement')} <ArrowUpRight className="h-3.5 w-3.5" />
-          </Link>
           {questsCleared && !questsOpen ? (
             <button
               type="button"
@@ -167,6 +162,8 @@ export function Dashboard() {
           ) : null}
         </div>
       </div>
+
+      <TodayCard />
 
       {questsCleared && !questsOpen ? null : (
         <QuestBoard onHide={questsCleared ? () => setQuestsOpen(false) : undefined} />

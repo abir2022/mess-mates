@@ -279,11 +279,11 @@ export function Stepper({
         aria-label="Decrease"
         disabled={disabled || value <= min}
         onClick={() => onChange(clamp(value - step))}
-        className="flex h-9 w-9 items-center justify-center rounded-md text-ink-500 transition hover:bg-ink-100 active:bg-ink-200 disabled:opacity-30 max-md:h-11 max-md:w-11"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-500 transition hover:bg-ink-100 active:bg-ink-200 disabled:opacity-30 max-md:h-11 max-md:w-11"
       >
         <Minus className="h-4 w-4" />
       </button>
-      <span className="w-8 text-center text-sm font-bold tabular-nums text-ink-800">
+      <span className="w-7 shrink text-center text-sm font-bold tabular-nums text-ink-800">
         {formatMeals(value)}
       </span>
       <button
@@ -291,7 +291,7 @@ export function Stepper({
         aria-label="Increase"
         disabled={disabled || value >= max}
         onClick={() => onChange(clamp(value + step))}
-        className="flex h-9 w-9 items-center justify-center rounded-md text-ink-500 transition hover:bg-ink-100 active:bg-ink-200 disabled:opacity-30 max-md:h-11 max-md:w-11"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-500 transition hover:bg-ink-100 active:bg-ink-200 disabled:opacity-30 max-md:h-11 max-md:w-11"
       >
         <Plus className="h-4 w-4" />
       </button>

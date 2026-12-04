@@ -1504,3 +1504,17 @@ This pass implements the rest of the audit: everything that did not need a vendo
 - 412 uses of `text-[9–11px]` sit below the 12 px floor. Some toasts are still English-only.
 - Domain: invites and OG use `mess-mates.vercel.app`, while the PDF footer prints `messguild.app`. Choose one. Confirm the `support@messguild.app` inbox exists or set `VITE_SUPPORT_EMAIL`.
 - 015 is verified only against PGlite (real Postgres engine, Supabase stub schema). All 15 migrations apply in order, 015 can be re-run safely, and 14 behaviour checks pass. Run it on staging before production.
+
+## 36. Today card and the guild streak (4 December 2026)
+
+This is the first step of the "game-night shell, ledger-grade core" direction: daily logging is the habit to build, so it now comes first on Home.
+
+- **`src/components/TodayCard.tsx`** sits at the top of the Dashboard for the live month and shows:
+  - the **guild streak**;
+  - who hasn't logged yet, with a WhatsApp **Nudge**;
+  - **your meals for today**, with the same steppers, steps and limits as the Meals grid, plus a lock countdown in Dhaka time;
+  - **your balance in words** ("You owe ৳…", "The mess owes you ৳…", "You are all square"), linking to settlement.
+- **The guild streak** (`src/lib/streak.ts`, `messStreak`) counts consecutive days on which every active member who had joined by that day has a meal row. A 0-meal row counts, and "Not eating today? Log 0" creates one. The streak belongs to the whole mess, so the pressure to log comes from mates, not from the app. `lockCountdown` gives the minutes left before the mess's lock hour. Both are covered by `tests/streak.test.ts`.
+- **Dashboard chrome:** the all-caps "Live cycle" label, the "mess · month · invite code" line and the header Settlement button are gone. The mess name and code are in the header and guild sheet, and Settle is in the dock and rail. An archived month shows a pill instead.
+- **`Stepper`:** its buttons no longer shrink below 44 px in narrow grids.
+- **Next steps in this direction:** Mess Wrapped month-end share cards, quests built from chores with XP and titles, "Duel for duty" (a game decides tomorrow's bazar), then campus leagues, plus a quiet mode for managers who only want the ledger.
