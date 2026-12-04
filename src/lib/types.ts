@@ -315,6 +315,8 @@ export interface GameRoom {
   status: 'waiting' | 'active' | 'finished'
   winner_user_id: string | null
   points_awarded: boolean
+  /** Why the board ended without a normal win (migration 017). */
+  closed_reason?: string | null
   created_by: string
   created_at: string
   updated_at: string
@@ -488,6 +490,41 @@ export interface Workspace {
   joinRequests: JoinRequest[]
   announcements: PlatformAnnouncement[]
   events: PlatformEvent[]
+  /** Open and recently started lobbies; null before migration 018. */
+  lobbies: GameLobby[] | null
+  /** Invites to or from you. */
+  invites: GameInvite[]
+}
+
+/** A game waiting for players (migration 018). */
+export interface GameLobby {
+  id: string
+  mess_id: string
+  game_type: 'ludo' | 'hand_cricket' | 'chess' | 'thief'
+  mode: 'duo' | 'squad'
+  /** 'mess': anyone in the mess may join; 'invite': only invited mates or the code. */
+  visibility: 'mess' | 'invite'
+  host_id: string
+  /** Seated players in join order, the host first. */
+  players: string[]
+  max_players: number
+  min_players: number
+  code: string
+  status: 'open' | 'started' | 'cancelled' | 'expired'
+  room_id: string | null
+  created_at: string
+  updated_at: string
+  expires_at: string
+}
+
+export interface GameInvite {
+  id: string
+  lobby_id: string
+  mess_id: string
+  from_user: string
+  to_user: string
+  status: 'pending' | 'accepted' | 'declined' | 'expired'
+  created_at: string
 }
 
 export interface LiveChange {

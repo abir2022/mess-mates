@@ -25,7 +25,7 @@ import { memberAvatar, memberName } from '../lib/ledger'
 import { SettlementCard } from '../components/SettlementCard'
 import { StandingPlanCard } from '../components/StandingPlan'
 import { useI18n, type MessageKey } from '../lib/i18n'
-import { addDays, formatMeals, money, shortDate, todayISO, weekdayShort } from '../lib/format'
+import { addDays, formatMeals, money, monthTitle, shortDate, todayISO, weekdayShort } from '../lib/format'
 import type { BazarExpense, DepositMethod, FixedUtility, MealField, MemberDeposit } from '../lib/types'
 
 const MAX_PROOF_BYTES = 2 * 1024 * 1024
@@ -108,9 +108,8 @@ export function MealsBazar() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="hud-kicker">{cycle.status === 'open' ? t('dash.liveCycle') : t('dash.archivedCycle')}</p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-ink-900">{t('nav.meals')}</h1>
-          <p className="mt-1 text-sm text-ink-500">{t('meals.subtitle', { month: cycle.month_label })}</p>
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink-900">{t('nav.meals')}</h1>
+          <p className="mt-1 text-sm text-ink-500">{t('meals.subtitle', { month: monthTitle(cycle.month_label) })}</p>
         </div>
         <Pill tone={cycle.status === 'open' ? 'success' : 'neutral'}>
           {cycle.status === 'open' ? t('meals.cycleOpen') : t('meals.cycleClosed')}
@@ -132,58 +131,56 @@ export function MealsBazar() {
 
       {tab === 'meals' ? (
         <div className="space-y-4">
-          <StandingPlanCard />
-
           <div className="hud-panel p-3 sm:p-4" data-tour="day-console">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                <button
-                  onClick={() => setDate((current) => addDays(current, -1))}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-ink-200 bg-white p-2.5 text-ink-500 transition hover:border-brand-300 hover:text-brand-700"
-                  aria-label={t('meals.prevDay')}
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <div className="flex items-center gap-2 rounded-xl border border-ink-200 bg-white px-3 py-1.5">
-                  <CalendarDays className="h-4 w-4 text-ink-400" />
-                  <input
-                    type="date"
-                    value={date}
-                    onChange={(event) => setDate(event.target.value)}
-                    className="w-[126px] min-w-0 border-none bg-transparent text-xs font-bold text-ink-800 outline-none sm:w-[136px]"
-                  />
-                </div>
-                <button
-                  onClick={() => setDate((current) => addDays(current, 1))}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-ink-200 bg-white p-2.5 text-ink-500 transition hover:border-brand-300 hover:text-brand-700"
-                  aria-label={t('meals.nextDay')}
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-                <Button size="sm" variant="ghost" onClick={() => setDate(todayISO())}>
+            {/* Row 1: move through days. Row 2: what state that day is in and its total. */}
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => setDate((current) => addDays(current, -1))}
+                className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-ink-200 bg-white p-2.5 text-ink-500 transition hover:border-brand-300 hover:text-brand-700"
+                aria-label={t('meals.prevDay')}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-ink-200 bg-white px-3 sm:flex-none">
+                <CalendarDays className="h-4 w-4 shrink-0 text-ink-400" />
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(event) => setDate(event.target.value)}
+                  aria-label={t('meals.today')}
+                  className="w-full min-w-0 border-none bg-transparent text-sm font-bold text-ink-800 outline-none sm:w-[140px]"
+                />
+              </div>
+              <button
+                onClick={() => setDate((current) => addDays(current, 1))}
+                className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-ink-200 bg-white p-2.5 text-ink-500 transition hover:border-brand-300 hover:text-brand-700"
+                aria-label={t('meals.nextDay')}
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+              {date !== todayISO() ? (
+                <Button size="sm" variant="ghost" onClick={() => setDate(todayISO())} className="shrink-0">
                   {t('meals.today')}
                 </Button>
-              </div>
-
-              <div className="flex items-center gap-2.5">
-                <Pill tone={locked ? 'danger' : 'success'}>
-                  {locked ? <Lock className="h-3 w-3" /> : <Check className="h-3 w-3" />}
-                  {cycle.status === 'closed'
-                    ? t('meals.cycleClosed')
-                    : locked
-                      ? t('meals.locked')
-                      : t('meals.editable')}
-                </Pill>
-                <div className="text-right">
-                  <p className="text-[9px] font-bold uppercase tracking-wide text-ink-400">{weekdayShort(date)}</p>
-                  <p className="text-lg font-extrabold leading-none tabular-nums text-ink-900">
-                    {formatMeals(dayTotal)}
-                  </p>
-                </div>
-              </div>
+              ) : null}
             </div>
 
-            <p className="mt-3 text-[9px] font-bold uppercase tracking-wide text-ink-400">{t('meals.week')}</p>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <Pill tone={locked ? 'danger' : 'success'}>
+                {locked ? <Lock className="h-3 w-3" /> : <Check className="h-3 w-3" />}
+                {cycle.status === 'closed'
+                  ? t('meals.cycleClosed')
+                  : locked
+                    ? t('meals.locked')
+                    : t('meals.editable')}
+              </Pill>
+              <p className="flex items-baseline gap-1.5 text-sm text-ink-500">
+                {weekdayShort(date)} · {t('dash.meals')}
+                <span className="text-lg font-extrabold leading-none tabular-nums text-ink-900">{formatMeals(dayTotal)}</span>
+              </p>
+            </div>
+
+            <p className="mt-3 text-xs font-medium text-ink-400">{t('meals.week')}</p>
             <div className="mt-1 grid grid-cols-7 gap-1.5">
               {week.map((day) => {
                 const total = weekTotals.get(day) ?? 0
@@ -196,19 +193,16 @@ export function MealsBazar() {
                     aria-pressed={selected}
                     className={`relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 overflow-hidden rounded-xl border px-0.5 py-1.5 transition ${
                       selected
-                        ? 'border-transparent bg-gradient-to-b from-brand-600 to-brand-700 text-white shadow-[0_10px_18px_-12px_rgba(12,130,121,0.9)]'
+                        ? 'border-transparent bg-brand-600 text-white'
                         : 'border-ink-100 bg-ink-50/70 text-ink-600 hover:border-brand-200 hover:bg-brand-50'
                     }`}
                   >
-                    <span className="relative text-[9px] font-bold uppercase tracking-wide opacity-75">
+                    <span className="relative text-xs font-medium opacity-80">
                       {weekdayShort(day).slice(0, 2)}
                     </span>
                     <span className="relative text-xs font-extrabold tabular-nums">
                       {total ? formatMeals(total).replace(/\.0$/, '') : '—'}
                     </span>
-                    {selected ? (
-                      <span className="hud-segments pointer-events-none absolute inset-0 opacity-25" />
-                    ) : null}
                   </button>
                 )
               })}
@@ -225,7 +219,7 @@ export function MealsBazar() {
                 <Copy className="h-3.5 w-3.5" />
                 {t('meals.copyPrev')}
               </Button>
-              <p className="text-[11px] font-semibold text-ink-500">
+              <p className="text-xs font-semibold text-ink-500">
                 {t('meals.dayValue', { rate: money(settlement.mealRate, symbol) })}{' '}
                 <span className="text-sm font-extrabold tabular-nums text-ink-900">
                   {money(dayTotal * settlement.mealRate, symbol)}
@@ -235,14 +229,14 @@ export function MealsBazar() {
           </div>
 
           {locked ? (
-            <p className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-[11px] font-medium text-amber-800">
+            <p className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-800">
               <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               {t('meals.lockNote', { hour: ws.mess.meal_lock_hour })}
             </p>
           ) : null}
 
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-tour="squad">
-            {activeMembers.map((member) => {
+            {[...activeMembers].sort((a, b) => Number(b.user_id === user.id) - Number(a.user_id === user.id)).map((member) => {
               const rowMeals = dayMeals.filter((meal) => meal.user_id === member.user_id)
               const rowTotal = rowMeals.reduce((sum, meal) => sum + mealTotal(meal), 0)
               const isMe = member.user_id === user.id
@@ -258,7 +252,7 @@ export function MealsBazar() {
                         <p className="truncate text-xs font-bold text-ink-900">
                           {memberName(member)} {isMe ? <span className="text-brand-600">{t('dash.you')}</span> : null}
                         </p>
-                        <p className="text-[9px] font-bold uppercase tracking-wide text-ink-400">{t(`role.${member.role}`)}</p>
+                        <p className="text-xs font-medium text-ink-400">{t(`role.${member.role}`)}</p>
                       </div>
                     </div>
                     <Pill tone="brand">{formatMeals(rowTotal)}</Pill>
@@ -267,7 +261,7 @@ export function MealsBazar() {
                   <div className="mt-3 grid grid-cols-2 gap-1.5">
                     {mealFields.map((entry) => (
                       <div key={entry.field} className="rounded-xl border border-ink-100 bg-ink-50/70 px-2 py-1.5">
-                        <p className="text-[9px] font-bold uppercase tracking-wide text-ink-500">{t(entry.label)}</p>
+                        <p className="text-xs font-medium text-ink-500">{t(entry.label)}</p>
                         <div className="mt-1 flex justify-center">
                           <Stepper
                             value={mealValue(member.user_id, entry.field)}
@@ -284,6 +278,9 @@ export function MealsBazar() {
               )
             })}
           </div>
+
+          {/* A setting you touch once, so it sits after the day's work, not above it. */}
+          <StandingPlanCard />
         </div>
       ) : null}
 
@@ -360,8 +357,7 @@ function BazarTab() {
   return (
     <div className="grid gap-4 lg:grid-cols-[380px_1fr]">
       <div className="hud-panel h-fit p-4">
-        <p className="hud-kicker">{t('meals.tabBazar')}</p>
-        <div className="mt-1.5">
+        <div>
           <SectionHeading
             title={t('meals.bazarForm')}
             hint={canManage ? t('meals.autoApproved') : t('meals.pendingApproval')}
@@ -401,7 +397,7 @@ function BazarTab() {
           </div>
           <div>
             <label className="label">{t('meals.receiptBazar')}</label>
-            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-ink-200 bg-ink-50/60 px-3 py-2 text-[11px] font-semibold text-ink-500 hover:border-brand-300">
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-ink-200 bg-ink-50/60 px-3 py-2 text-xs font-semibold text-ink-500 hover:border-brand-300">
               <Paperclip className="h-3.5 w-3.5" />
               <span className="truncate">{file ? file.name : t('meals.attach')}</span>
               <input
@@ -420,7 +416,7 @@ function BazarTab() {
           <Button className="w-full" disabled={!amount || !items.trim() || busy} loading={busy} onClick={submit}>
             <Plus className="h-4 w-4" /> {t('meals.addExpense')}
           </Button>
-          <p className="text-[10px] leading-relaxed text-ink-400">
+          <p className="text-xs leading-relaxed text-ink-400">
             {t('meals.bazarNote')}
           </p>
         </div>
@@ -433,7 +429,7 @@ function BazarTab() {
               <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
                 <Check className="h-3.5 w-3.5" />
               </span>
-              <p className="text-[9px] font-bold uppercase tracking-wide text-ink-400">{t('meals.approvedBazar')}</p>
+              <p className="text-xs font-medium text-ink-400">{t('meals.approvedBazar')}</p>
             </div>
             <p className="mt-2 text-lg font-extrabold tabular-nums text-ink-900">{money(approved, symbol)}</p>
           </div>
@@ -442,7 +438,7 @@ function BazarTab() {
               <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
                 <Clock className="h-3.5 w-3.5" />
               </span>
-              <p className="text-[9px] font-bold uppercase tracking-wide text-ink-400">{t('meals.awaitingApproval')}</p>
+              <p className="text-xs font-medium text-ink-400">{t('meals.awaitingApproval')}</p>
             </div>
             <p className="mt-2 text-lg font-extrabold tabular-nums text-amber-600">{money(pending, symbol)}</p>
           </div>
@@ -462,7 +458,7 @@ function BazarTab() {
                   </span>
                   <div className="min-w-0">
                   <p className="text-xs font-bold text-ink-900">{entry.items_summary || t('meals.bazarExpense')}</p>
-                  <p className="mt-0.5 text-[11px] text-ink-500">
+                  <p className="mt-0.5 text-xs text-ink-500">
                     {nameOf(entry.buyer_id)} · {shortDate(entry.expense_date)}
                   </p>
                   {entry.items?.length ? (
@@ -470,7 +466,7 @@ function BazarTab() {
                       {entry.items.map((item) => (
                         <li
                           key={item}
-                          className="rounded-full bg-ink-50 px-2 py-0.5 text-[10px] font-semibold text-ink-600 ring-1 ring-ink-100"
+                          className="rounded-full bg-ink-50 px-2 py-0.5 text-xs font-semibold text-ink-600 ring-1 ring-ink-100"
                         >
                           {item}
                         </li>
@@ -480,7 +476,7 @@ function BazarTab() {
                   {entry.proof_path ? (
                     <button
                       onClick={() => openProof(entry.proof_path as string)}
-                      className="mt-1 inline-flex items-center gap-1 rounded-md bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 hover:bg-brand-100"
+                      className="mt-1 inline-flex items-center gap-1 rounded-md bg-brand-50 px-1.5 py-0.5 text-xs font-bold text-brand-700 hover:bg-brand-100"
                     >
                       <Paperclip className="h-3 w-3" /> {t('meals.viewReceipt')}
                     </button>
@@ -567,8 +563,7 @@ function UtilitiesTab() {
   return (
     <div className="grid gap-4 lg:grid-cols-[380px_1fr]">
       <div className="hud-panel h-fit p-4">
-        <p className="hud-kicker">{t('meals.tabUtilities')}</p>
-        <div className="mt-1.5">
+        <div>
           <SectionHeading
             title={t('meals.addUtility')}
             hint={t('meals.splitHint', { count: settlement.memberCount })}
@@ -611,11 +606,11 @@ function UtilitiesTab() {
       <div className="space-y-3">
         <div className="hud-panel flex items-center justify-between p-4">
           <div>
-            <p className="text-[9px] font-bold uppercase tracking-wide text-ink-400">{t('meals.totalUtilities')}</p>
+            <p className="text-xs font-medium text-ink-400">{t('meals.totalUtilities')}</p>
             <p className="mt-0.5 text-xl font-extrabold tabular-nums text-ink-900">{money(total, symbol)}</p>
           </div>
           <div className="rounded-xl bg-brand-50 px-3 py-2 text-right">
-            <p className="text-[9px] font-bold uppercase tracking-wide text-brand-700/70">{t('meals.perMember')}</p>
+            <p className="text-xs font-medium text-brand-700/70">{t('meals.perMember')}</p>
             <p className="text-base font-extrabold tabular-nums text-brand-700">{money(settlement.utilityShare, symbol)}</p>
           </div>
         </div>
@@ -636,14 +631,14 @@ function UtilitiesTab() {
                   <p className={`text-xs font-bold ${entry.voided_at ? 'text-ink-400 line-through' : 'text-ink-900'}`}>
                     {entry.title}
                     {entry.voided_at ? (
-                      <span className="ml-1 text-[10px] font-semibold text-rose-500">{t('meals.voided')}</span>
+                      <span className="ml-1 text-xs font-semibold text-rose-500">{t('meals.voided')}</span>
                     ) : null}
                   </p>
-                  <p className="text-[11px] text-ink-500">
+                  <p className="text-xs text-ink-500">
                     {t('meals.splitLine', { type: entry.split_type, count: settlement.memberCount })}
                   </p>
                   {entry.voided_at && entry.void_reason ? (
-                    <p className="text-[10px] font-semibold text-rose-500">{entry.void_reason}</p>
+                    <p className="text-xs font-semibold text-rose-500">{entry.void_reason}</p>
                   ) : null}
                   </div>
                 </div>
@@ -772,8 +767,7 @@ function DepositsTab() {
   return (
     <div className="grid gap-4 lg:grid-cols-[380px_1fr]">
       <div className="hud-panel h-fit p-4">
-        <p className="hud-kicker">{t('meals.tabDeposits')}</p>
-        <div className="mt-1.5">
+        <div>
           <SectionHeading
             title={t('meals.recordDeposit')}
             hint={t('meals.collected', { amount: money(total, symbol) })}
@@ -831,7 +825,7 @@ function DepositsTab() {
           </div>
           <div>
             <label className="label">{t('meals.receiptOptional')}</label>
-            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-ink-200 bg-ink-50/60 px-3 py-2 text-[11px] font-semibold text-ink-500 hover:border-brand-300">
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-ink-200 bg-ink-50/60 px-3 py-2 text-xs font-semibold text-ink-500 hover:border-brand-300">
               <Paperclip className="h-3.5 w-3.5" />
               <span className="truncate">{file ? file.name : t('meals.attach')}</span>
               <input
@@ -853,7 +847,7 @@ function DepositsTab() {
             />
           </div>
           {locked ? (
-            <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-[11px] font-medium text-amber-800">
+            <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-800">
               {t('meals.depositsClosed')}
             </p>
           ) : null}
@@ -866,7 +860,7 @@ function DepositsTab() {
             <Plus className="h-4 w-4" /> {canManage ? t('meals.addDeposit') : t('meals.requestPayment')}
           </Button>
           {!canManage ? (
-            <p className="text-[10px] leading-relaxed text-ink-400">{t('meals.requestPaymentHint')}</p>
+            <p className="text-xs leading-relaxed text-ink-400">{t('meals.requestPaymentHint')}</p>
           ) : null}
         </div>
       </div>
@@ -888,7 +882,7 @@ function DepositsTab() {
                     <p className="text-xs font-bold text-ink-900">
                       {nameOf(request.user_id)} · {money(Number(request.amount), symbol)}
                     </p>
-                    <p className="text-[11px] text-ink-500">
+                    <p className="text-xs text-ink-500">
                       {shortDate(request.paid_date)} ·{' '}
                       {t(depositMethods.find((item) => item.id === request.method)?.label ?? 'method.cash')}
                       {request.reference ? ` · ${request.reference}` : ''}
@@ -897,7 +891,7 @@ function DepositsTab() {
                     {request.proof_path ? (
                       <button
                         onClick={() => openProof(request.proof_path as string)}
-                        className="mt-1 inline-flex items-center gap-1 rounded-md bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 hover:bg-brand-100"
+                        className="mt-1 inline-flex items-center gap-1 rounded-md bg-brand-50 px-1.5 py-0.5 text-xs font-bold text-brand-700 hover:bg-brand-100"
                       >
                         <Paperclip className="h-3 w-3" /> {t('meals.receipt')}
                       </button>
@@ -955,21 +949,21 @@ function DepositsTab() {
                 <p className="text-xs font-bold text-ink-900">
                   <span className={entry.voided_at ? 'text-ink-400 line-through' : ''}>{nameOf(entry.user_id)}</span>
                   {entry.voided_at ? (
-                    <span className="ml-1 text-[10px] font-semibold text-rose-500">{t('ledger.voided')}</span>
+                    <span className="ml-1 text-xs font-semibold text-rose-500">{t('ledger.voided')}</span>
                   ) : null}
                 </p>
-                <p className="text-[11px] text-ink-500">
+                <p className="text-xs text-ink-500">
                   {shortDate(entry.paid_date)} · {t(depositMethods.find((item) => item.id === entry.method)?.label ?? 'method.cash')}
                   {entry.reference ? ` · ${entry.reference}` : ''}
                   {entry.note ? ` · ${entry.note}` : ''}
                 </p>
                 {entry.voided_at && entry.void_reason ? (
-                  <p className="text-[10px] font-semibold text-rose-500">{entry.void_reason}</p>
+                  <p className="text-xs font-semibold text-rose-500">{entry.void_reason}</p>
                 ) : null}
                 {entry.proof_path ? (
                   <button
                     onClick={() => openProof(entry.proof_path as string)}
-                    className="mt-1 inline-flex items-center gap-1 rounded-md bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 hover:bg-brand-100"
+                    className="mt-1 inline-flex items-center gap-1 rounded-md bg-brand-50 px-1.5 py-0.5 text-xs font-bold text-brand-700 hover:bg-brand-100"
                   >
                     <Paperclip className="h-3 w-3" /> {t('meals.receipt')}
                   </button>
@@ -1063,7 +1057,7 @@ function VoidModal({
         placeholder={t('meals.voidReasonPlaceholder')}
         autoFocus
       />
-      <p className="mt-1 text-[10px] leading-relaxed text-ink-400">{t('ledger.voidPrompt')}</p>
+      <p className="mt-1 text-xs leading-relaxed text-ink-400">{t('ledger.voidPrompt')}</p>
     </Modal>
   )
 }

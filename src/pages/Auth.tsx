@@ -18,6 +18,7 @@ import {
 import { useApp } from '../context/AppContext'
 import { Button, Pill } from '../components/ui'
 import { LedgerPanel } from '../components/LedgerPanel'
+import { LogoMark } from '../components/LogoMark'
 import { LanguageToggle } from '../components/LanguageToggle'
 import { useI18n } from '../lib/i18n'
 import { consumeDemoAutostart, enterDemoMode } from '../lib/backend'
@@ -28,7 +29,7 @@ export function SplashScreen() {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-ink-50">
       <div className="flex flex-col items-center gap-3">
-        <img src="/logo.png" alt="MessGuild" className="h-16 w-16 animate-float rounded-2xl" />
+        <LogoMark animated="loop" className="h-20 w-20" />
         <p className="text-sm font-bold text-ink-500">{t('auth.splash')}</p>
       </div>
     </div>
@@ -72,11 +73,7 @@ export function AuthScreen() {
       <div className="relative mx-auto flex min-h-dvh w-full max-w-6xl flex-col px-4 pb-6 pt-5 sm:px-6 md:px-8 md:pb-8 md:pt-6">
         <header className="flex items-center justify-between gap-3">
           <Link to="/" className="flex items-center gap-2.5">
-            <img
-              src="/logo.png"
-              alt=""
-              className="h-10 w-10 rounded-xl object-cover ring-1 ring-white/25"
-            />
+            <LogoMark className="h-10 w-10 shrink-0 rounded-[22%] ring-1 ring-white/20" title="" />
             <span>
               <span className="block text-base font-extrabold leading-tight tracking-tight">
                 MessGuild
@@ -298,7 +295,7 @@ export function OnboardingScreen() {
       <div className="mx-auto flex min-h-dvh max-w-4xl flex-col px-4 py-8">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <img src="/logo.png" alt="MessGuild" className="h-10 w-10 rounded-xl object-cover" />
+            <LogoMark className="h-10 w-10 shrink-0 rounded-[22%] ring-1 ring-white/20" title="" />
             <div>
               <p className="text-sm font-extrabold text-ink-900">MessGuild</p>
               <p className="text-[11px] text-ink-400">

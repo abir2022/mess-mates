@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="MessGuild">
+  <rect width="512" height="512" rx="112" fill="#0f2b3d"/>
+  <path d="M256.0 256.0L256.0 106.0A150 150 0 0 1 406.0 256.0Z" transform="translate(43.8 -43.8)" fill="#fb5d12" stroke="#fb5d12" stroke-width="24" stroke-linejoin="round"/>
+  <path d="M256.0 256.0L406.0 256.0A150 150 0 0 1 256.0 406.0Z" transform="translate(21.2 21.2)" fill="#39c2ac" stroke="#39c2ac" stroke-width="24" stroke-linejoin="round"/>
+  <path d="M256.0 256.0L256.0 406.0A150 150 0 0 1 106.0 256.0Z" transform="translate(-21.2 21.2)" fill="#39c2ac" stroke="#39c2ac" stroke-width="24" stroke-linejoin="round"/>
+  <path d="M256.0 256.0L106.0 256.0A150 150 0 0 1 256.0 106.0Z" transform="translate(-21.2 -21.2)" fill="#39c2ac" stroke="#39c2ac" stroke-width="24" stroke-linejoin="round"/>
+</svg>

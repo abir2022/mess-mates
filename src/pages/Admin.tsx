@@ -14,6 +14,7 @@ import {
 import { useApp } from '../context/AppContext'
 import { useI18n, type MessageKey } from '../lib/i18n'
 import { Button, Pill, SectionHeading } from '../components/ui'
+import { LogoLoader } from '../components/LogoMark'
 import { shortDate, dhakaDate } from '../lib/format'
 import type {
   AdminMess,
@@ -82,9 +83,7 @@ export function Admin() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-16">
-        <span className="h-6 w-6 animate-spin rounded-full border-2 border-brand-200 border-t-brand-600" />
-      </div>
+      <LogoLoader />
     )
   }
 

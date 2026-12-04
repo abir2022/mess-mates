@@ -12,7 +12,8 @@ const variants: Record<Variant, string> = {
   secondary: 'bg-white text-ink-700 border border-ink-200 hover:border-brand-300 hover:bg-brand-50 focus-visible:ring-brand-300',
   ghost: 'bg-transparent text-ink-600 hover:bg-ink-100 focus-visible:ring-ink-300',
   danger: 'bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100 focus-visible:ring-rose-300',
-  gold: 'bg-gradient-to-r from-amber-400 to-flame-500 text-ink-900 shadow-[0_10px_24px_-12px_rgba(251,93,18,0.8)] hover:brightness-105 focus-visible:ring-amber-300',
+  // Solid, not a gradient wash: ink on flame-400 keeps 4.5:1 for small labels.
+  gold: 'bg-flame-400 text-ink-900 hover:bg-flame-300 focus-visible:ring-flame-200',
 }
 
 const sizes: Record<Size, string> = {
@@ -203,7 +204,9 @@ export function Tabs<T extends string>({
       {tabs.map((tab) => (
         <button
           key={tab.id}
+          type="button"
           onClick={() => onChange(tab.id)}
+          aria-pressed={value === tab.id}
           className={`flex min-h-11 min-w-11 flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-bold transition active:scale-[0.98] max-sm:[&_svg]:hidden sm:min-h-9 sm:flex-1 sm:px-3.5 ${
             value === tab.id ? 'bg-white text-brand-700 shadow-sm' : 'text-ink-500 hover:text-ink-700'
           }`}

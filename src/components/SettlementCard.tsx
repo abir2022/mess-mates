@@ -77,7 +77,7 @@ export function SettlementCard() {
     <div className="card overflow-hidden">
       <div className="border-b border-ink-100 px-4 py-3">
         <p className="text-sm font-extrabold text-ink-900">{t('ledger.settlements')}</p>
-        <p className="mt-0.5 text-[11px] leading-relaxed text-ink-500">{t('ledger.settlementsHint')}</p>
+        <p className="mt-0.5 text-xs leading-relaxed text-ink-500">{t('ledger.settlementsHint')}</p>
       </div>
 
       {visible.length ? (
@@ -88,7 +88,7 @@ export function SettlementCard() {
                 <p className="text-xs font-bold text-ink-900">
                   {nameOf(row.user_id)} · {money(Number(row.amount), symbol)}
                 </p>
-                <p className="text-[11px] text-ink-500">
+                <p className="text-xs text-ink-500">
                   {row.cycle_id
                     ? monthTitle(cycles.find((cycle) => cycle.id === row.cycle_id)?.month_label ?? '')
                     : '—'}{' '}
@@ -137,13 +137,13 @@ export function SettlementCard() {
 
       {rows.filter((row) => row.status !== 'pending').length ? (
         <div className="border-b border-ink-100 px-4 py-2.5">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-ink-400">{t('ledger.recent')}</p>
+          <p className="text-xs font-semibold text-ink-400">{t('ledger.recent')}</p>
           <ul className="mt-1 space-y-1">
             {rows
               .filter((row) => row.status !== 'pending')
               .slice(0, 4)
               .map((row) => (
-                <li key={row.id} className="flex items-center justify-between gap-2 text-[11px]">
+                <li key={row.id} className="flex items-center justify-between gap-2 text-xs">
                   <span className="min-w-0 truncate text-ink-600">
                     {nameOf(row.user_id)} · {money(Number(row.amount), symbol)} · {shortDate(row.paid_date)}
                   </span>

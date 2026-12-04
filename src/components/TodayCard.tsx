@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ArrowUpRight, CheckCircle2, Flame, Lock, MessageCircle } from 'lucide-react'
+import { CheckCircle2, Flame, Lock, MessageCircle } from 'lucide-react'
 import { useApp } from '../context/AppContext'
-import { Avatar, Stepper } from './ui'
+import { Avatar, Button, Stepper } from './ui'
 import { isMealLocked } from '../lib/calc'
-import { localDigits, money, shortDate, todayISO } from '../lib/format'
+import { localDigits, shortDate, todayISO } from '../lib/format'
 import { memberAvatar, memberName } from '../lib/ledger'
 import { useI18n, type MessageKey } from '../lib/i18n'
 import { lockCountdown, messStreak } from '../lib/streak'
@@ -29,8 +28,8 @@ function useMinuteTick(): Date {
 }
 
 /**
- * The daily habit, first on Home: the guild streak everyone keeps together,
- * your own meals for today, and what you owe in words. Logging today's meals
+ * The daily habit on Home: the guild streak everyone keeps together and your
+ * own meals for today. What you owe sits above it, in the balance hero. Logging today's meals
  * should never need a second screen.
  */
 export function TodayCard() {
@@ -44,13 +43,11 @@ export function TodayCard() {
   // Only the live month has a "today"; an archived month shows its own figures below.
   if (cycle.status !== 'open' || cycle.month_label !== today.slice(0, 7)) return null
 
-  const symbol = ws.mess.currency_symbol
   const role = ws.members.find((member) => member.user_id === user.id)?.role ?? 'member'
   const lockHour = ws.mess.meal_lock_hour
   const locked = isMealLocked(lockHour, today, role)
   const countdown = lockCountdown(lockHour, now)
   const streak = messStreak(ws, today)
-  const me = settlement.members.find((member) => member.userId === user.id)
   const myRow = ws.meals.find((meal) => meal.user_id === user.id && meal.date === today)
 
   const value = (field: MealField) => Number(myRow?.[field] ?? 0)
@@ -88,68 +85,43 @@ export function TodayCard() {
       ? t('today.streakMissed')
       : t('today.loggedOf', { logged: localDigits(streak.todayLogged), total: localDigits(streak.todayExpected) })
 
-  const balance = me?.balance ?? 0
-  const balanceText =
-    balance < -0.5
-      ? t('today.youOwe', { amount: money(Math.abs(balance), symbol) })
-      : balance > 0.5
-        ? t('today.owedToYou', { amount: money(balance, symbol) })
-        : t('today.allSquare')
-
   return (
     <section aria-labelledby="today-title" className="card overflow-hidden" data-tour="today">
-      <div className="bg-guild-hero px-4 py-4 text-white sm:px-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <span
-              className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${
-                streak.days > 0 ? 'bg-flame-500 text-white shadow-[0_8px_20px_-10px_rgba(251,93,18,0.9)]' : 'bg-white/10 text-white/70'
-              }`}
-            >
-              <Flame className="h-6 w-6" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h2 id="today-title" className="text-lg font-extrabold leading-tight tracking-tight">
-                {streak.days > 0
-                  ? t('today.streakDays', { days: localDigits(streak.days) })
-                  : t('today.streakStart')}
-              </h2>
-              <p className="mt-0.5 text-sm text-white/75">{streakLine}</p>
-            </div>
-          </div>
-          <span className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold text-white/80">
-            {shortDate(today)}
-          </span>
+      {/* The streak is a line, not a second hero: Home keeps one bold surface (the balance). */}
+      <div className="flex items-center gap-3 border-b border-ink-100 px-4 py-3.5 sm:px-5">
+        <span
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+            streak.days > 0 ? 'bg-flame-50 text-flame-600 dark:bg-flame-500/15 dark:text-flame-300' : 'bg-ink-100 text-ink-400'
+          }`}
+        >
+          <Flame className="h-5 w-5" aria-hidden="true" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 id="today-title" className="text-base font-extrabold leading-tight text-ink-900">
+            {streak.days > 0 ? t('today.streakDays', { days: localDigits(streak.days) }) : t('today.streakStart')}
+          </h2>
+          <p className="mt-0.5 text-sm text-ink-500">{streakLine}</p>
         </div>
-
-        {othersMissing.length > 0 && !countdown.locked ? (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/20 px-3 py-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <div className="flex -space-x-2">
-                {othersMissing.slice(0, 4).map((member) => (
-                  <Avatar
-                    key={member.user_id}
-                    name={memberName(member)}
-                    url={memberAvatar(member)}
-                    size="xs"
-                    className="ring-2 ring-ink-900"
-                  />
-                ))}
-              </div>
-              <p className="min-w-0 truncate text-sm text-white/85">
-                {t('today.stillToLog', { names: othersMissing.map((member) => memberName(member).split(' ')[0]).join(', ') })}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={nudge}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-white px-3 text-sm font-bold text-ink-900 transition hover:bg-brand-50 active:scale-[0.98]"
-            >
-              <MessageCircle className="h-4 w-4" aria-hidden="true" /> {t('today.nudge')}
-            </button>
-          </div>
-        ) : null}
+        <span className="hidden shrink-0 text-xs font-semibold text-ink-400 xs:inline">{shortDate(today)}</span>
       </div>
+
+      {othersMissing.length > 0 && !countdown.locked ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-100 px-4 py-2.5 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="flex -space-x-2">
+              {othersMissing.slice(0, 4).map((member) => (
+                <Avatar key={member.user_id} name={memberName(member)} url={memberAvatar(member)} size="xs" className="ring-2 ring-white" />
+              ))}
+            </div>
+            <p className="min-w-0 truncate text-sm text-ink-600">
+              {t('today.stillToLog', { names: othersMissing.map((member) => memberName(member).split(' ')[0]).join(', ') })}
+            </p>
+          </div>
+          <Button size="sm" variant="secondary" onClick={nudge}>
+            <MessageCircle className="h-4 w-4" aria-hidden="true" /> {t('today.nudge')}
+          </Button>
+        </div>
+      ) : null}
 
       <div className="px-3 py-4 sm:px-5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -202,21 +174,6 @@ export function TodayCard() {
         ) : null}
       </div>
 
-      <Link
-        to="/settlement"
-        className="flex min-h-12 items-center justify-between gap-3 border-t border-ink-100 px-4 py-3 transition hover:bg-ink-50 sm:px-5"
-      >
-        <span
-          className={`text-base font-extrabold tabular-nums ${
-            balance < -0.5 ? 'text-rose-600' : balance > 0.5 ? 'text-emerald-700' : 'text-ink-800'
-          }`}
-        >
-          {balanceText}
-        </span>
-        <span className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700">
-          {t('today.seeWhy')} <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-        </span>
-      </Link>
     </section>
   )
 }

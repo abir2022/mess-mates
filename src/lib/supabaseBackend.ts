@@ -11,6 +11,8 @@ import type {
   CycleTotals,
   DuesSettlement,
   FixedUtility,
+  GameInvite,
+  GameLobby,
   GameRoom,
   GameType,
   GuildLookPoll,
@@ -188,7 +190,13 @@ export function createSupabaseBackend(url: string, key: string): Backend {
 
   let liveChannel: ReturnType<typeof supabase.channel> | null = null
 
+  let lobbyLive: ReturnType<typeof supabase.channel> | null = null
+
   function stopLive() {
+    if (lobbyLive) {
+      void supabase.removeChannel(lobbyLive)
+      lobbyLive = null
+    }
     if (!liveChannel) return
     void supabase.removeChannel(liveChannel)
     liveChannel = null
@@ -214,6 +222,17 @@ export function createSupabaseBackend(url: string, key: string): Backend {
     }
     channel.subscribe()
     liveChannel = channel
+    // Lobby tables (018) get their own channel, so a project that has not run
+    // 018 yet cannot break the workspace's live updates.
+    const lobbyChannel = supabase.channel('messguild-lobbies')
+    for (const table of ['game_lobbies', 'game_invites']) {
+      lobbyChannel.on('postgres_changes', { event: '*', schema: 'public', table }, (payload) => {
+        const event = payload as unknown as { eventType?: LiveChange['eventType']; new?: Record<string, unknown>; old?: Record<string, unknown> }
+        onChange({ table, eventType: event.eventType ?? 'UPDATE', row: event.new ?? null, oldRow: event.old ?? null })
+      })
+    }
+    lobbyChannel.subscribe()
+    lobbyLive = lobbyChannel
     return stopLive
   }
 
@@ -357,6 +376,20 @@ export function createSupabaseBackend(url: string, key: string): Backend {
           .limit(10),
       ])
 
+      // Migration 018. Before it these fail and the Arena opens boards directly.
+      const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+      const [lobbyRows, inviteRows] = await Promise.all([
+        supabase
+          .from('game_lobbies')
+          .select('*')
+          .eq('mess_id', messId)
+          .in('status', ['open', 'started'])
+          .gt('updated_at', hourAgo)
+          .order('created_at', { ascending: false })
+          .limit(40),
+        supabase.from('game_invites').select('*').eq('mess_id', messId).gt('created_at', hourAgo).order('created_at', { ascending: false }).limit(60),
+      ])
+
       const pollIds = ((pollRows.data ?? []) as Poll[]).map((poll) => poll.id)
       const { data: voteRows } = pollIds.length
         ? await supabase.from('poll_votes').select('*').in('poll_id', pollIds)
@@ -449,6 +482,8 @@ export function createSupabaseBackend(url: string, key: string): Backend {
         joinRequests: rowList(joinRequestRows.data) as unknown as JoinRequest[],
         announcements: (announcementRows.error ? [] : rowList(announcementRows.data)) as unknown as PlatformAnnouncement[],
         events: (eventRows.error ? [] : rowList(eventRows.data)) as unknown as PlatformEvent[],
+        lobbies: lobbyRows.error ? null : (rowList(lobbyRows.data) as unknown as GameLobby[]),
+        invites: (inviteRows.error ? [] : rowList(inviteRows.data)) as unknown as GameInvite[],
         leaderboard: (
           (leaderboardRows.data ?? []) as {
             id: string
@@ -932,6 +967,70 @@ export function createSupabaseBackend(url: string, key: string): Backend {
         throw new Error(error.message)
       }
       return (data as unknown as LudoState | null) ?? null
+    },
+
+    // ---- Lobbies (018) ----------------------------------------------------
+
+    async createLobby(input) {
+      const ctx = await requireContext()
+      const { data, error } = await supabase.rpc('lobby_create', {
+        p_mess: ctx.messId,
+        p_game: input.game,
+        p_mode: input.mode,
+        p_visibility: input.visibility,
+        p_invite: input.invite,
+      })
+      if (error) {
+        if (missingFunction(error.message)) return null
+        throw new Error(error.message)
+      }
+      return data as GameLobby
+    },
+
+    async joinLobby(input) {
+      const { data, error } = await supabase.rpc('lobby_join', { p_lobby: input.id ?? null, p_code: input.code ?? null })
+      if (error) throw new Error(error.message)
+      return data as GameLobby
+    },
+
+    async inviteToLobby(lobbyId, users) {
+      const { error } = await supabase.rpc('lobby_invite', { p_lobby: lobbyId, p_users: users })
+      if (error) throw new Error(error.message)
+    },
+
+    async declineInvite(inviteId) {
+      const { error } = await supabase.rpc('lobby_decline', { p_invite: inviteId })
+      if (error) throw new Error(error.message)
+    },
+
+    async leaveLobby(lobbyId) {
+      const { error } = await supabase.rpc('lobby_leave', { p_lobby: lobbyId })
+      if (error) throw new Error(error.message)
+    },
+
+    async startLobby(lobbyId) {
+      const { data, error } = await supabase.rpc('lobby_start', { p_lobby: lobbyId })
+      if (error) throw new Error(error.message)
+      return roomFromRow(data)
+    },
+
+    async tidyGames() {
+      const { data, error } = await supabase.rpc('game_tidy')
+      if (error) {
+        if (/function|schema cache|does not exist|could not find/i.test(error.message)) return null
+        throw new Error(error.message)
+      }
+      return typeof data === 'number' ? data : 0
+    },
+
+    async leaveGame(roomId) {
+      const { data, error } = await supabase.rpc('game_leave', { p_room: roomId })
+      if (error) {
+        if (/function|schema cache|does not exist|could not find/i.test(error.message)) return null
+        throw new Error(error.message)
+      }
+      const row = (data ?? {}) as Record<string, unknown>
+      return { ...(row as unknown as GameRoom), state: (row.state_json as Record<string, unknown> | undefined) ?? {} }
     },
 
     async finishGame(roomId, winnerUserId) {

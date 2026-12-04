@@ -1075,3 +1075,57 @@ html.dark .ludo-pawn { box-shadow: 0 0 0 2px #0f2b3d, 0 3px 5px rgba(0, 0, 0, 0.
 @media (prefers-reduced-motion: reduce) {
   .game-thinking span { animation: none; opacity: 0.7; }
 }
+
+/* ---- Logo serve ---------------------------------------------------------
+   `<LogoMark animated>` plays once (≈1.1 s): the plate lands, three shares
+   are dealt onto it, then the flame share — yours — lifts off with a small
+   overshoot. Transforms and opacity only; origin is the plate centre in the
+   512-unit viewBox. Reduced motion shows the finished mark. */
+.logo-serve .logo-plate,
+.logo-serve .logo-share,
+.logo-serve .logo-you {
+  transform-origin: 256px 256px;
+}
+.logo-serve .logo-plate {
+  animation: logo-plate 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.logo-serve .logo-share {
+  animation: logo-share 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.logo-serve .logo-share-1 { animation-delay: 0.22s; }
+.logo-serve .logo-share-2 { animation-delay: 0.32s; }
+.logo-serve .logo-share-3 { animation-delay: 0.42s; }
+.logo-serve .logo-you {
+  animation: logo-you 0.56s cubic-bezier(0.34, 1.56, 0.64, 1) 0.56s both;
+}
+@keyframes logo-plate {
+  from { opacity: 0; transform: scale(0.6); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes logo-share {
+  from { opacity: 0; transform: scale(0.35); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes logo-you {
+  0% { opacity: 0; transform: translate(-36px, 36px) scale(0.35); }
+  45% { opacity: 1; transform: translate(-36px, 36px) scale(1); }
+  100% { opacity: 1; transform: translate(0, 0) scale(1); }
+}
+/* Loading: after the serve, your share settles back onto the plate and lifts
+   again every 1.6 s until the loader unmounts. */
+.logo-loop .logo-you {
+  animation:
+    logo-you 0.56s cubic-bezier(0.34, 1.56, 0.64, 1) 0.56s both,
+    logo-you-bob 1.6s ease-in-out 1.4s infinite;
+}
+@keyframes logo-you-bob {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(-22px, 22px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .logo-serve .logo-plate,
+  .logo-serve .logo-share,
+  .logo-serve .logo-you {
+    animation: none;
+  }
+}

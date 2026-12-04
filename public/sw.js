@@ -1,5 +1,5 @@
 /* MessGuild service worker — app-shell cache with network-first updates. */
-const CACHE = 'messguild-v3'
+const CACHE = 'messguild-v4'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './logo.png']
 
 self.addEventListener('install', (event) => {

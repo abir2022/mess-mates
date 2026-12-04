@@ -116,7 +116,7 @@ export function StandingPlanCard() {
           </span>
           <div>
             <p className="text-sm font-extrabold text-ink-900">{t('meals.standingTitle')}</p>
-            <p className="text-[11px] text-ink-500">{t('meals.standingHint')}</p>
+            <p className="text-xs text-ink-500">{t('meals.standingHint')}</p>
           </div>
         </div>
         <Pill tone={settings.enabled && hasPlan(plan) ? 'success' : 'neutral'}>
@@ -136,7 +136,7 @@ export function StandingPlanCard() {
             key={entry.field}
             className="flex items-center justify-between gap-2 rounded-lg bg-ink-50 px-2.5 py-1.5"
           >
-            <span className="text-[10px] font-bold uppercase tracking-wide text-ink-500">
+            <span className="text-sm font-medium text-ink-600">
               {t(entry.label)}
             </span>
             <Stepper
@@ -153,7 +153,7 @@ export function StandingPlanCard() {
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button
           size="sm"
-          variant={settings.enabled ? 'secondary' : 'gold'}
+          variant={settings.enabled ? 'secondary' : 'primary'}
           onClick={toggle}
         >
           <UtensilsCrossed className="h-3.5 w-3.5" />
@@ -168,7 +168,7 @@ export function StandingPlanCard() {
         >
           <CalendarCheck className="h-3.5 w-3.5" /> {t('meals.standingFill')}
         </Button>
-        {locked ? <span className="text-[10px] font-semibold text-amber-700">{t('meals.standingLocked')}</span> : null}
+        {locked ? <span className="text-xs font-semibold text-amber-700">{t('meals.standingLocked')}</span> : null}
       </div>
     </div>
   )

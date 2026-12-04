@@ -33,6 +33,7 @@ import { useI18n } from '../lib/i18n'
 import { localDigits, money } from '../lib/format'
 import { LanguageToggle } from '../components/LanguageToggle'
 import { ThemeToggle } from '../components/ThemeToggle'
+import { LogoMark } from '../components/LogoMark'
 import { COPY, type CharacterIcon, type LandingCopy } from './landing/copy'
 import { HostelScene } from './landing/HostelScene'
 import { SUPPORT_EMAIL } from '../lib/support'
@@ -150,7 +151,7 @@ function Header({ copy }: { copy: LandingCopy }) {
       <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
         <Link to="/" className="flex min-w-0 items-center gap-2.5" aria-label="MessGuild home">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center border-[3px] border-[var(--lp-line)] bg-[#f2b544] p-0.5 shadow-[3px_3px_0_var(--lp-shadow)]">
-            <img src="/logo.png" alt="" className="h-full w-full object-cover" />
+            <LogoMark className="h-full w-full" title="" />
           </span>
           <span className="min-w-0 leading-none">
             <span className="block truncate text-sm font-black uppercase tracking-[-0.02em] text-[var(--lp-ink)]">

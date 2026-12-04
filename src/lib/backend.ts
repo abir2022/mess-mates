@@ -6,6 +6,7 @@ import type {
   DepositMethod,
   DutyStatus,
   FixedUtility,
+  GameLobby,
   GameRoom,
   GameType,
   GuildLook,
@@ -354,6 +355,36 @@ export interface Backend {
   moveGame(roomId: string, tokenId: string): Promise<LudoState | null>
   /** Passes a turn the server agrees has no legal move. Null before 011. */
   passGame(roomId: string): Promise<LudoState | null>
+  /**
+   * Lobbies (migration 018). A game starts as a lobby that mates join or are
+   * invited to; the host starts it and empty Ludo/cricket seats become bots.
+   * createLobby returns null before 018 (the caller falls back to opening the
+   * board directly).
+   */
+  createLobby(input: {
+    game: GameLobby['game_type']
+    mode: GameLobby['mode']
+    visibility: GameLobby['visibility']
+    invite: string[]
+  }): Promise<GameLobby | null>
+  joinLobby(input: { id?: string; code?: string }): Promise<GameLobby>
+  inviteToLobby(lobbyId: string, users: string[]): Promise<void>
+  declineInvite(inviteId: string): Promise<void>
+  leaveLobby(lobbyId: string): Promise<void>
+  /** Host only. Returns the game room the lobby became. */
+  startLobby(lobbyId: string): Promise<GameRoom>
+  /**
+   * Closes this mess's boards that went quiet (migration 017): never started for
+   * two hours, or no move for a day (three for chess, six hours for Mess Thief).
+   * Returns how many closed, or null before 017.
+   */
+  tidyGames(): Promise<number | null>
+  /**
+   * Leaves a board (017). Ludo seats become bots; leaving a started chess or
+   * cricket game resigns it; the opener or a manager can close any board.
+   * Returns the room as it now stands, or null before 017.
+   */
+  leaveGame(roomId: string): Promise<GameRoom | null>
   /** Records the winner and pays the guild points once, server-side. */
   finishGame(roomId: string, winnerUserId: string | null): Promise<void>
   /**

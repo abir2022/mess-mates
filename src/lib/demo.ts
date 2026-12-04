@@ -9,6 +9,8 @@ import type {
   DuesSettlement,
   LedgerRow,
   FixedUtility,
+  GameInvite,
+  GameLobby,
   GameRoom,
   GameType,
   GuildLook,
@@ -50,6 +52,7 @@ import type {
 } from './backend'
 import { managerWinner, pollProgress, removalVerdict } from './governance'
 import { applyMove, createLudo, skipTurn, type LudoState } from './games/ludo'
+import { closeRoom, leaveRoom, roomStaleReason } from './games/rooms'
 import { playBall, type HandCricketState } from './games/handCricket'
 import {
   createThief,
@@ -102,6 +105,9 @@ interface DemoState {
   /** Platform owner console (migration 014). */
   announcements?: PlatformAnnouncement[]
   events?: PlatformEvent[]
+  /** Lobbies and invites (migration 018). */
+  lobbies?: GameLobby[]
+  invites?: GameInvite[]
   /** Fair play (016): Dhaka dates of paid game wins, for the five-a-day cap. */
   payouts?: string[]
   /** Mess Thief secrets, kept out of the room the way the server keeps them. */
@@ -763,6 +769,50 @@ export function createDemoBackend(): Backend {
     room.updated_at = new Date().toISOString()
   }
 
+  let liveListener: ((change: LiveChange) => void) | null = null
+  const ping = (table: string) => liveListener?.({ table, eventType: 'UPDATE', row: null, oldRow: null })
+
+  const lobbySize = (game: GameLobby['game_type'], mode: GameLobby['mode']) =>
+    game === 'ludo' ? (mode === 'duo' ? [2, 1] : [4, 1]) : game === 'thief' ? [7, 5] : game === 'chess' ? [2, 2] : [2, 1]
+
+  // A demo mate asks the demo player for a cricket match, so the bell has
+  // something to show. Cricket, because demo mates really play it.
+  const seedLobbies = () => {
+    if (state.lobbies) return
+    const mate = state.members.find((member) => member.user_id !== state.profile.id && member.status === 'active')
+    state.lobbies = []
+    state.invites = []
+    if (!mate) return
+    const now = new Date()
+    const lobby: GameLobby = {
+      id: uid('lobby'),
+      mess_id: state.mess.id,
+      game_type: 'hand_cricket',
+      mode: 'squad',
+      visibility: 'invite',
+      host_id: mate.user_id,
+      players: [mate.user_id],
+      max_players: 2,
+      min_players: 1,
+      code: Math.random().toString(36).slice(2, 8).toUpperCase(),
+      status: 'open',
+      room_id: null,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+      expires_at: new Date(now.getTime() + 30 * 60 * 1000).toISOString(),
+    }
+    state.lobbies.push(lobby)
+    state.invites.push({
+      id: uid('invite'),
+      lobby_id: lobby.id,
+      mess_id: state.mess.id,
+      from_user: mate.user_id,
+      to_user: state.profile.id,
+      status: 'pending',
+      created_at: now.toISOString(),
+    })
+  }
+
   const persist = () => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
@@ -819,6 +869,8 @@ export function createDemoBackend(): Backend {
     joinRequests: state.joinRequests ?? [],
     announcements: state.announcements ?? [],
     events: state.events ?? [],
+    lobbies: (state.lobbies ?? []).filter((lobby) => Date.now() - new Date(lobby.updated_at).getTime() < 60 * 60 * 1000),
+    invites: state.invites ?? [],
   })
 
   const resetIfNeeded = () => {
@@ -866,13 +918,25 @@ export function createDemoBackend(): Backend {
 
     // The demo workspace lives in one browser and has no server to broadcast
     // from, so there is nothing to subscribe to.
-    subscribe(_onChange: (change: LiveChange) => void) {
-      return () => undefined
+    // Lobbies are the exception: demo mates join and start a little later,
+    // and the screen has to hear about it.
+    subscribe(onChange: (change: LiveChange) => void) {
+      liveListener = onChange
+      return () => {
+        if (liveListener === onChange) liveListener = null
+      }
     },
 
     async loadWorkspace() {
       if (!state.signedIn) return null
       resetIfNeeded()
+      seedLobbies()
+      for (const lobby of state.lobbies ?? []) {
+        if (lobby.status === 'open' && new Date(lobby.expires_at).getTime() < Date.now()) {
+          lobby.status = 'expired'
+          for (const invite of state.invites ?? []) if (invite.lobby_id === lobby.id && invite.status === 'pending') invite.status = 'expired'
+        }
+      }
       const mine = state.members.find(
         (member) => member.user_id === state.profile.id && member.status === 'active',
       )
@@ -1565,6 +1629,170 @@ export function createDemoBackend(): Backend {
       if (next === current) return current
       room.state = next as unknown as Record<string, unknown>
       room.updated_at = new Date().toISOString()
+      persist()
+      return next
+    },
+
+    // ---- Lobbies (018) ----------------------------------------------------
+    // Demo mates join cricket and Mess Thief lobbies (they play those as bots)
+    // and leave Ludo and chess invites unanswered, the way a busy mate might.
+
+    async createLobby(input) {
+      const lobbies = (state.lobbies ??= [])
+      const invites = (state.invites ??= [])
+      if (lobbies.some((lobby) => lobby.host_id === state.profile.id && lobby.game_type === input.game && lobby.status === 'open' && new Date(lobby.expires_at).getTime() > Date.now())) {
+        throw new Error('You already have an open lobby for this game. Start it or cancel it first.')
+      }
+      const [max, min] = lobbySize(input.game, input.mode)
+      const now = new Date()
+      const lobby: GameLobby = {
+        id: uid('lobby'),
+        mess_id: state.mess.id,
+        game_type: input.game,
+        mode: input.game === 'ludo' ? input.mode : 'squad',
+        visibility: input.visibility,
+        host_id: state.profile.id,
+        players: [state.profile.id],
+        max_players: max,
+        min_players: min,
+        code: Math.random().toString(36).slice(2, 8).toUpperCase(),
+        status: 'open',
+        room_id: null,
+        created_at: now.toISOString(),
+        updated_at: now.toISOString(),
+        expires_at: new Date(now.getTime() + 30 * 60 * 1000).toISOString(),
+      }
+      lobbies.unshift(lobby)
+      for (const user of new Set(input.invite)) {
+        if (user === state.profile.id) continue
+        invites.push({ id: uid('invite'), lobby_id: lobby.id, mess_id: state.mess.id, from_user: state.profile.id, to_user: user, status: 'pending', created_at: now.toISOString() })
+      }
+      persist()
+
+      if (input.game === 'hand_cricket' || input.game === 'thief') {
+        const invited = invites.filter((invite) => invite.lobby_id === lobby.id).map((invite) => invite.to_user)
+        const others = state.members.filter((member) => member.status === 'active' && member.user_id !== state.profile.id).map((member) => member.user_id)
+        const joiners = input.visibility === 'invite' ? invited : [...invited, ...others.filter((id) => !invited.includes(id))]
+        joiners.slice(0, max - 1).forEach((user, index) => {
+          window.setTimeout(() => {
+            const live = (state.lobbies ?? []).find((entry) => entry.id === lobby.id)
+            if (!live || live.status !== 'open' || live.players.includes(user) || live.players.length >= live.max_players) return
+            live.players = [...live.players, user]
+            live.updated_at = new Date().toISOString()
+            const invite = (state.invites ?? []).find((entry) => entry.lobby_id === lobby.id && entry.to_user === user)
+            if (invite) invite.status = 'accepted'
+            persist()
+            ping('game_lobbies')
+          }, 1200 + index * 700)
+        })
+      }
+      return lobby
+    },
+
+    async joinLobby(input) {
+      const lobby = (state.lobbies ?? []).find((entry) =>
+        input.id ? entry.id === input.id : entry.code === (input.code ?? '').trim().toUpperCase() && entry.status === 'open',
+      )
+      if (!lobby) throw new Error('No open game with that code.')
+      if (lobby.status !== 'open' || new Date(lobby.expires_at).getTime() < Date.now()) throw new Error('This lobby has closed.')
+      if (lobby.players.includes(state.profile.id)) return lobby
+      const invite = (state.invites ?? []).find((entry) => entry.lobby_id === lobby.id && entry.to_user === state.profile.id && entry.status === 'pending')
+      if (lobby.visibility === 'invite' && !invite && !input.code) throw new Error('This game is invite-only. Ask the host for the code.')
+      if (lobby.players.length >= lobby.max_players) throw new Error('This lobby is full.')
+      lobby.players = [...lobby.players, state.profile.id]
+      lobby.updated_at = new Date().toISOString()
+      if (invite) invite.status = 'accepted'
+      persist()
+      // A demo mate who hosts starts the match once you sit down.
+      if (lobby.host_id !== state.profile.id && lobby.players.length >= lobby.min_players) {
+        window.setTimeout(async () => {
+          if (lobby.status !== 'open') return
+          await (this as unknown as { startLobby(id: string, asHost: boolean): Promise<GameRoom> }).startLobby(lobby.id, true)
+          ping('game_lobbies')
+        }, 2000)
+      }
+      return lobby
+    },
+
+    async inviteToLobby(lobbyId, users) {
+      const lobby = (state.lobbies ?? []).find((entry) => entry.id === lobbyId)
+      if (!lobby || lobby.status !== 'open') throw new Error('This lobby has closed.')
+      const invites = (state.invites ??= [])
+      for (const user of new Set(users)) {
+        if (lobby.players.includes(user) || invites.some((entry) => entry.lobby_id === lobbyId && entry.to_user === user && entry.status === 'pending')) continue
+        invites.push({ id: uid('invite'), lobby_id: lobbyId, mess_id: state.mess.id, from_user: state.profile.id, to_user: user, status: 'pending', created_at: new Date().toISOString() })
+      }
+      persist()
+    },
+
+    async declineInvite(inviteId) {
+      const invite = (state.invites ?? []).find((entry) => entry.id === inviteId && entry.to_user === state.profile.id)
+      if (invite && invite.status === 'pending') invite.status = 'declined'
+      persist()
+    },
+
+    async leaveLobby(lobbyId) {
+      const lobby = (state.lobbies ?? []).find((entry) => entry.id === lobbyId)
+      if (!lobby || lobby.status !== 'open') return
+      if (lobby.host_id === state.profile.id) {
+        lobby.status = 'cancelled'
+        for (const invite of state.invites ?? []) if (invite.lobby_id === lobbyId && invite.status === 'pending') invite.status = 'expired'
+      } else {
+        lobby.players = lobby.players.filter((id) => id !== state.profile.id)
+      }
+      lobby.updated_at = new Date().toISOString()
+      persist()
+    },
+
+    async startLobby(lobbyId: string, asHost = false) {
+      const lobby = (state.lobbies ?? []).find((entry) => entry.id === lobbyId)
+      if (!lobby || lobby.status !== 'open') throw new Error('This lobby has closed.')
+      if (!asHost && lobby.host_id !== state.profile.id) throw new Error('Only the host can start the game.')
+      const p = lobby.players
+      if (p.length < lobby.min_players) throw new Error('Not enough players yet.')
+      let room: GameRoom | null
+      if (lobby.game_type === 'ludo') {
+        const seats = lobby.mode === 'duo' ? [p[0] ?? null, p[1] ?? null, p[0] ?? null, p[1] ?? null] : [p[0] ?? null, p[1] ?? null, p[2] ?? null, p[3] ?? null]
+        room = await this.createGame('ludo', createLudo(seats) as unknown as Record<string, unknown>)
+      } else if (lobby.game_type === 'chess') {
+        room = await this.createGame('chess', {
+          fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+          history: [],
+          lastMove: null,
+          players: { w: p[0], b: p[1] },
+        })
+      } else if (lobby.game_type === 'hand_cricket') {
+        room = await this.createCricket([p[0] ?? null, p[1] ?? null])
+      } else {
+        room = await this.createThief(p)
+      }
+      if (!room) throw new Error('Could not start the game.')
+      lobby.status = 'started'
+      lobby.room_id = room.id
+      lobby.updated_at = new Date().toISOString()
+      for (const invite of state.invites ?? []) if (invite.lobby_id === lobbyId && invite.status === 'pending') invite.status = 'expired'
+      persist()
+      return room
+    },
+
+    async tidyGames() {
+      const now = Date.now()
+      let closed = 0
+      state.games = state.games.map((room) => {
+        const reason = roomStaleReason(room, now)
+        if (!reason) return room
+        closed += 1
+        return closeRoom(room, reason)
+      })
+      if (closed) persist()
+      return closed
+    },
+
+    async leaveGame(roomId) {
+      const index = state.games.findIndex((game) => game.id === roomId)
+      if (index < 0) throw new Error('Game room not found')
+      const next = leaveRoom(state.games[index], state.profile.id, isManager())
+      state.games[index] = next
       persist()
       return next
     },

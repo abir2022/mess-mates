@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
+  ArrowUpRight,
   BellRing,
+  ChevronDown,
   CalendarDays,
   CalendarPlus,
   Crown,
@@ -10,9 +12,7 @@ import {
   ShoppingBasket,
   Sparkles,
   Trophy,
-  Users,
   UtensilsCrossed,
-  Wallet,
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { useMonetization } from '../components/Monetization'
@@ -115,14 +115,63 @@ export function Dashboard() {
   const statUtilityShare = statMembers > 0 ? round2(statUtilities / statMembers) : settlement.utilityShare
   const progressPct = statBazar > 0 ? (statDeposits / statBazar) * 100 : 0
 
+  const balance = me?.balance ?? 0
+  const owes = balance < -0.5
+  const owed = balance > 0.5
+  const balanceText = owes
+    ? t('today.youOwe', { amount: money(Math.abs(balance), symbol) })
+    : owed
+      ? t('today.owedToYou', { amount: money(balance, symbol) })
+      : t('today.allSquare')
+
+  // The breakdown behind the one number: shown beside it on wide screens and
+  // behind a tap on phones, so the answer stays above the fold.
+  const breakdown = (
+    <dl className="space-y-2 text-sm">
+      <div className="flex justify-between gap-3">
+        <dt className="text-white/70">{t('dash.myDeposits')}</dt>
+        <dd className="font-bold tabular-nums">{money(me?.deposits ?? 0, symbol)}</dd>
+      </div>
+      <div className="flex justify-between gap-3">
+        <dt className="text-white/70">{t('dash.mealCost', { meals: me ? formatMeals(me.meals) : localDigits(0) })}</dt>
+        <dd className="font-bold tabular-nums">{money(me?.mealCost ?? 0, symbol)}</dd>
+      </div>
+      <div className="flex justify-between gap-3">
+        <dt className="text-white/70">{t('dash.utilityShare')}</dt>
+        <dd className="font-bold tabular-nums">{money(me?.utilityShare ?? 0, symbol)}</dd>
+      </div>
+      {me && Math.abs(me.carriedBalance) > 0.005 ? (
+        <div className="flex justify-between gap-3">
+          <dt className="text-white/70">{me.carriedBalance < 0 ? t('dash.carriedDues') : t('dash.carriedCredit')}</dt>
+          <dd className="font-bold tabular-nums">{money(me.carriedBalance, symbol)}</dd>
+        </div>
+      ) : null}
+      <div className="flex justify-between gap-3 border-t border-white/15 pt-2">
+        <dt className="font-semibold text-white/85">{t('dash.totalPayable')}</dt>
+        <dd className="font-extrabold tabular-nums">{money(me?.payable ?? 0, symbol)}</dd>
+      </div>
+    </dl>
+  )
+
+  const monthStats = [
+    { label: t('dash.mealRate'), value: money(statRate, symbol) },
+    { label: t('dash.meals'), value: formatMeals(statMeals) },
+    { label: t('dash.bazar'), value: money(statBazar, symbol) },
+    { label: t('dash.pending'), value: money(statPending, symbol) },
+    { label: t('dash.deposits'), value: money(statDeposits, symbol) },
+    { label: t('dash.utilityShareLabel'), value: money(statUtilityShare, symbol) },
+    { label: t('dash.activeMembers'), value: localDigits(statMembers) },
+    { label: t('dash.bazarPaidByMe'), value: money(me?.bazarPaid ?? 0, symbol) },
+  ]
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         {/* The mess name and invite code already live in the header and the
             guild sheet; Home opens on the person and the day, not on metadata. */}
         <div className="min-w-0">
           <h1 className="text-xl font-extrabold tracking-tight text-ink-900 sm:text-2xl">
-            {t('dash.greeting', { name: firstName })} <span className="animate-float inline-block">👋</span>
+            {t('dash.greeting', { name: firstName })} <span aria-hidden="true">👋</span>
           </h1>
           {cycle.status !== 'open' ? (
             <p className="mt-1">
@@ -130,14 +179,15 @@ export function Dashboard() {
             </p>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           {/* A squeezed month switch reads as "নভে" with no year, which is
               worse than letting the row wrap on a 360 px phone. */}
-          <div className="relative min-w-[8.5rem] flex-1 sm:min-w-0 sm:flex-none" data-tour="month">
+          <div className="relative min-w-[8.5rem]" data-tour="month">
             <select
               value={cycleId ?? ''}
               onChange={(event) => setCycleId(event.target.value)}
-              className="field w-full appearance-none py-2 pr-8 text-xs font-bold sm:w-auto"
+              aria-label={t('dash.thisMonth')}
+              className="field w-full appearance-none py-2 pr-8 text-sm font-bold sm:w-auto"
             >
               {sortedCycles.map((entry) => (
                 <option key={entry.id} value={entry.id}>
@@ -146,27 +196,71 @@ export function Dashboard() {
               ))}
             </select>
           </div>
-          {!isPro ? (
-            <button
-              type="button"
-              onClick={openUpgrade}
-              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-flame-500 px-3.5 py-2.5 text-xs font-extrabold text-ink-900 transition hover:brightness-105"
-            >
-              <Crown className="h-3.5 w-3.5" /> {t('dash.goPro')}
-            </button>
-          ) : null}
           {questsCleared && !questsOpen ? (
             <button
               type="button"
               onClick={() => setQuestsOpen(true)}
               data-tour="quests"
-              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-bold text-brand-700 transition hover:bg-brand-100"
+              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-ink-200 px-3 py-2 text-sm font-semibold text-ink-600 transition hover:border-brand-300 hover:text-brand-700"
             >
-              <Sparkles className="h-3.5 w-3.5" /> {t('quest.reopen')}
+              <Sparkles className="h-4 w-4" aria-hidden="true" /> {t('quest.reopen')}
             </button>
           ) : null}
         </div>
       </div>
+
+      {/* The answer people open the app for, first and alone: the page's one
+          bold surface. Everything else on Home is quiet. */}
+      <section
+        aria-labelledby="balance-title"
+        data-tour="balance"
+        className="card overflow-hidden bg-guild-hero p-4 text-white sm:p-6"
+      >
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-center lg:gap-10">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-brand-100/85">
+              {t('dash.myNetBalance')} · {monthTitle(cycle.month_label)}
+            </p>
+            <h2 id="balance-title" className="mt-1.5 text-[28px] font-extrabold leading-tight tracking-tight tabular-nums sm:text-[40px]">
+              {balanceText}
+            </h2>
+            <p className="mt-2">
+              <span
+                className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${
+                  owes ? 'bg-rose-500/25 text-rose-50' : owed ? 'bg-emerald-400/20 text-emerald-50' : 'bg-white/15 text-white'
+                }`}
+              >
+                {owes ? t('dash.dueDeposit') : owed ? t('dash.refundable') : t('dash.allSettled')}
+              </span>
+            </p>
+            <p className="mt-3 text-sm text-white/75">
+              {t('dash.rateLine', { rate: money(statRate, symbol) })}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Link
+                to="/settlement"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-ink-900 transition hover:bg-brand-50"
+              >
+                {t('today.seeWhy')} <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/meals"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/30 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/10"
+              >
+                <UtensilsCrossed className="h-4 w-4" aria-hidden="true" /> {t('dash.logMeals')}
+              </Link>
+            </div>
+          </div>
+          <div className="hidden rounded-2xl bg-black/15 p-4 lg:block">{breakdown}</div>
+          <details className="group rounded-2xl bg-black/15 lg:hidden">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 text-sm font-semibold text-white/90">
+              {t('dash.howItAddsUp')}
+              <ChevronDown className="h-4 w-4 transition group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <div className="px-4 pb-4">{breakdown}</div>
+          </details>
+        </div>
+      </section>
 
       {newMonth ? (
         // The calendar moved on but the mess is still writing into last month's book.
@@ -201,147 +295,35 @@ export function Dashboard() {
         <QuestBoard onHide={questsCleared ? () => setQuestsOpen(false) : undefined} />
       )}
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="card relative overflow-hidden bg-guild-hero p-4 text-white sm:p-5 lg:col-span-2" data-tour="balance">
-          <div className="absolute -right-16 -top-16 h-48 w-48 rounded-full bg-brand-300/20 blur-2xl" />
-          <div className="relative flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-brand-100/80">
-                <UtensilsCrossed className="h-3.5 w-3.5" /> {t('dash.mealRate')}
-              </p>
-              <p className="mt-2 text-[34px] font-extrabold tabular-nums leading-none tracking-tight sm:text-4xl">
-                {money(statRate, symbol)}
-              </p>
-              <p className="mt-1 text-[11px] text-brand-50/70">{t('dash.perMeal')}</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide">
-                {cycle.status === 'open' ? t('dash.live') : t('dash.closed')}
-              </span>
-              {ws.mess.is_pro_mess ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-300/20 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-200">
-                  <Crown className="h-3 w-3" /> {t('dash.pro')}
-                </span>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="relative mt-5 grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-xl bg-white/10 px-2 py-2.5 backdrop-blur">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-brand-100/70">{t('dash.meals')}</p>
-              <p className="text-xs font-extrabold tabular-nums sm:text-sm">{formatMeals(statMeals)}</p>
-            </div>
-            <div className="rounded-xl bg-white/10 px-2 py-2.5 backdrop-blur">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-brand-100/70">{t('dash.bazar')}</p>
-              <p className="text-xs font-extrabold tabular-nums sm:text-sm">{money(statBazar, symbol)}</p>
-            </div>
-            <div className="rounded-xl bg-white/10 px-2 py-2.5 backdrop-blur">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-brand-100/70">{t('dash.pending')}</p>
-              <p className="text-xs font-extrabold tabular-nums sm:text-sm">{money(statPending, symbol)}</p>
-            </div>
-          </div>
-
-          <div className="relative mt-4">
-            <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-brand-50/80">
+      {/* The mess's month as plain figures: no second hero, no icon tiles. */}
+      <section aria-label={t('dash.thisMonth')}>
+        <SectionHeading title={t('dash.thisMonth')} hint={monthTitle(cycle.month_label)} />
+        <div className="card overflow-hidden">
+          <dl className="grid grid-cols-2 gap-px bg-ink-100 sm:grid-cols-4">
+            {monthStats.map((stat) => (
+              <div key={stat.label} className="min-w-0 bg-white px-4 py-3">
+                <dt className="truncate text-xs font-medium text-ink-500">{stat.label}</dt>
+                <dd className="mt-0.5 truncate text-lg font-extrabold tabular-nums tracking-tight text-ink-900">{stat.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="border-t border-ink-100 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs font-medium text-ink-500">
               <span>{t('dash.depositsCollected', { amount: money(statDeposits, symbol) })}</span>
-              <span>{t('dash.vsBazar', { amount: money(settlement.totalBazar, symbol) })}</span>
+              <span>{t('dash.vsBazar', { amount: money(statBazar, symbol) })}</span>
             </div>
-            <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-white/15">
+            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-ink-100">
               <div
-                className={`h-full rounded-full ${progressPct >= 100 ? 'bg-emerald-300' : 'bg-amber-300'}`}
+                className={`h-full rounded-full ${progressPct >= 100 ? 'bg-brand-500' : 'bg-flame-400'}`}
                 style={{ width: `${Math.min(100, Math.max(0, progressPct))}%` }}
               />
-              <div className="hud-segments pointer-events-none absolute inset-0 opacity-40" />
             </div>
-            <p className="mt-1.5 text-[10px] text-brand-100/60">
-              {progressPct >= 100
-                ? t('dash.fullyFunded')
-                : t('dash.percentFunded', { percent: Math.round(progressPct) })}
+            <p className="mt-1.5 text-xs text-ink-500">
+              {progressPct >= 100 ? t('dash.fullyFunded') : t('dash.percentFunded', { percent: Math.round(progressPct) })}
             </p>
           </div>
         </div>
-
-        <div className={`card flex flex-col justify-between p-5 ${me && me.balance < 0 ? 'ring-1 ring-rose-100' : ''}`}>
-          <div>
-            <div className="flex items-center justify-between">
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-ink-400">{t('dash.myNetBalance')}</p>
-              <Wallet className="h-4 w-4 text-ink-300" />
-            </div>
-            <p className={`mt-2 text-3xl font-extrabold tabular-nums ${me && me.balance < 0 ? 'text-rose-500' : 'text-emerald-600'}`}>
-              {money(me?.balance ?? 0, symbol)}
-            </p>
-            <div className="mt-1">
-              {me && me.balance > 0.5 ? (
-                <Pill tone="success">{t('dash.refundable')}</Pill>
-              ) : me && me.balance < -0.5 ? (
-                <Pill tone="danger">{t('dash.dueDeposit')}</Pill>
-              ) : (
-                <Pill tone="neutral">{t('dash.allSettled')}</Pill>
-              )}
-            </div>
-
-            <dl className="mt-4 space-y-1.5 text-xs">
-              <div className="flex justify-between">
-                <dt className="text-ink-500">{t('dash.myDeposits')}</dt>
-                <dd className="font-bold tabular-nums text-ink-800">{money(me?.deposits ?? 0, symbol)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-ink-500">
-                  {t('dash.mealCost', { meals: me ? formatMeals(me.meals) : localDigits(0) })}
-                </dt>
-                <dd className="font-bold tabular-nums text-ink-800">{money(me?.mealCost ?? 0, symbol)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-ink-500">{t('dash.utilityShare')}</dt>
-                <dd className="font-bold tabular-nums text-ink-800">{money(me?.utilityShare ?? 0, symbol)}</dd>
-              </div>
-              {me && Math.abs(me.carriedBalance) > 0.005 ? (
-                <div className="flex justify-between">
-                  <dt className="text-ink-500">
-                    {me.carriedBalance < 0 ? t('dash.carriedDues') : t('dash.carriedCredit')}
-                  </dt>
-                  <dd className={`font-bold tabular-nums ${me.carriedBalance < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
-                    {money(me.carriedBalance, symbol)}
-                  </dd>
-                </div>
-              ) : null}
-              <div className="flex justify-between border-t border-dashed border-ink-100 pt-1.5">
-                <dt className="font-semibold text-ink-600">{t('dash.totalPayable')}</dt>
-                <dd className="font-extrabold tabular-nums text-ink-900">{money(me?.payable ?? 0, symbol)}</dd>
-              </div>
-            </dl>
-          </div>
-          <Link
-            to="/meals"
-            className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-ink-900 px-3 py-2.5 text-xs font-bold text-white transition hover:bg-ink-800"
-          >
-            <UtensilsCrossed className="h-3.5 w-3.5" /> {t('dash.logMeals')}
-          </Link>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {[
-          { icon: Users, label: 'dash.activeMembers', value: localDigits(statMembers), tone: 'text-brand-600 bg-brand-50' },
-          { icon: UtensilsCrossed, label: 'dash.totalMeals', value: formatMeals(settlement.totalMeals), tone: 'text-flame-600 bg-flame-50' },
-          { icon: Wallet, label: 'dash.utilityShareLabel', value: money(statUtilityShare, symbol), tone: 'text-indigo-600 bg-indigo-50' },
-          { icon: ShoppingBasket, label: 'dash.bazarPaidByMe', value: money(me?.bazarPaid ?? 0, symbol), tone: 'text-emerald-600 bg-emerald-50' },
-        ].map((stat) => (
-          <div key={stat.label} className="hud-panel p-3.5">
-            <div className="flex items-center gap-2">
-              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${stat.tone}`}>
-                <stat.icon className="h-4 w-4" />
-              </span>
-              <p className="min-w-0 text-[10px] font-bold uppercase leading-tight tracking-wide text-ink-400">
-                {t(stat.label as MessageKey)}
-              </p>
-            </div>
-            <p className="mt-2 truncate text-xl font-extrabold tabular-nums tracking-tight text-ink-900">
-              {stat.value}
-            </p>
-          </div>
-        ))}
-      </div>
+      </section>
 
       <ReminderCenter />
 
@@ -553,7 +535,7 @@ export function Dashboard() {
                           <p className="text-xs font-bold text-ink-900">
                             {member.name} {member.userId === user.id ? <span className="text-brand-600">{t('dash.you')}</span> : null}
                           </p>
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-ink-400">
+                          <p className="text-xs font-semibold text-ink-400">
                             {t(`role.${member.role}` as MessageKey)}
                           </p>
                         </div>
@@ -611,14 +593,14 @@ export function Dashboard() {
       </div>
 
       {!isPro ? (
-        <div className="card flex flex-col gap-3 border-amber-200 bg-gradient-to-r from-amber-50 to-white p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-2.5">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
               <Crown className="h-5 w-5" />
             </span>
             <div>
-              <p className="text-sm font-extrabold text-amber-900">{t('dash.goProTitle')}</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-amber-700">{t('dash.goProBody')}</p>
+              <p className="text-sm font-extrabold text-ink-900">{t('dash.goProTitle')}</p>
+              <p className="mt-0.5 text-sm leading-relaxed text-ink-500">{t('dash.goProBody')}</p>
             </div>
           </div>
           <Button variant="gold" className="sm:w-auto" onClick={openUpgrade}>

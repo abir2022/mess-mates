@@ -375,6 +375,8 @@ Four tabs share the selected cycle:
    - **Dice Duel** was removed (4 Dec 2026): it was a one-phone game anyone could "win".
        - **Mess Ludo** — four seats in two teams (0 & 2 against 1 & 3), `duo` mode gives two mates two partner seats each, `squad` mode one seat each. The die is **rolled by the database** (`game_roll`) into an append-only ledger, and every move goes through `game_move` / `game_pass`, which check the turn, the die, the capture and the win on a locked row. A guard trigger refuses a browser write to a Ludo room's board, so the client only ever sends a token id. Empty seats are bots. The room's opener plays them; any seated phone takes over if a bot turn sits for 6 s (§39).
    - **Chess vs bot** (§39) — a local practice game against the computer, Easy / Medium / Hard, saved on the device. No points.
+   - **Lobbies and invites (018, §41)** — every new game starts as a lobby: open to the mess or invite-only, mates invited in the app, a six-character code and a share link (`#/arena?join=CODE`). The host starts it; Ludo and cricket can also start against bots at once.
+   - **Board list (017, §40)** — Your games (boards you sit at, with Leave), Other games in the mess (collapsed; Watch, or Close for the opener or a manager) and Recent results (last week, five at most). Quiet boards close by themselves.
    - **Challenge room** — rewarded-ad gate, then a chess room with a custom title.
 3. **Guild** — guild banner/emblem pickers (any member can change the mess guild identity), avatar frame picker (premium frames gated by Pro or a rewarded ad), global leaderboard from `guild_leaderboard`, own rank.
 
@@ -462,6 +464,8 @@ You need a Supabase account and project. The existing project ref is `eyzjjtyujy
    14. `supabase/migrations/014_platform_admin.sql` — owner console: platform announcements, events, moderation and Pro grants.
    15. `supabase/migrations/015_ledger_integrity.sql` — closes direct-write holes and repairs 006's `protect_pro_flag()` (which failed on profile and mess updates): deposits are manager-only (members use `request_deposit`), a buyer cannot approve their own bazar, members cannot re-key a meal/bazar row to another member, month or day, messes can only be created through `create_mess`, `guild_points`/Pro/`xp_points`/`email` are not client-writable, push subscriptions must belong to a mess the user is in, and the platform owner is re-seeded from the **verified `auth.users` email** (removing any owner row seeded from a forged `profiles.email`). Run it right after 014; it needs no client change.
    16. `supabase/migrations/016_fair_play_and_mess_thief.sql` — fair play and Mess Thief: `game_type` gains `thief`; `game_payouts` + `game_pay_mess` (two humans, five paid wins per mess per Dhaka day, +25 guild points) and `game_wins_left()`; `award_game_win` re-checks a chess mate on the board and the caller's colour; `game_finish` pays Ludo only with two humans; the `game_rooms_fair_guard` trigger locks chess seats and turn order and makes server-run rooms read-only to clients; two-phone Hand Cricket (`cricket_create`, `cricket_pick`, hidden `game_secrets`); Mess Thief (`thief_create`, `thief_me`, `thief_act`, `thief_advance`, secret `thief_roles` / `thief_actions`). Idempotent; verified on PGlite. The client detects a missing RPC and falls back (one-phone cricket; Mess Thief shows "needs migration 016").
+   17. `supabase/migrations/017_game_room_cleanup.sql` — leftover boards: `game_rooms.closed_reason` ('expired', 'abandoned', 'resigned', 'left', 'closed'); `game_started()` and `game_closed_state()` helpers; `game_tidy()` closes the caller's mess boards that never started for 2 h, or had no move for 24 h (72 h chess, 6 h Mess Thief), and finishes their mess-vs-mess challenge; `game_leave(room)` turns a Ludo leaver's seats into bots (the last human closes the board), resigns a started chess or cricket game to the other player, lets only the host end Mess Thief, and lets the opener or a manager close a board they are not playing on. Nothing pays points. Idempotent; verified on PGlite (23 checks). The app calls `game_tidy` when the Games tab opens; before 017 it hides quiet boards instead, and Leave says the update is needed.
+   18. `supabase/migrations/018_game_lobbies.sql` — lobbies and invites: `game_lobbies` (game, Ludo duo/squad, visibility 'mess' or 'invite', host, seated `players`, max/min seats, six-character code, 30-minute `expires_at`, `room_id` once started) and `game_invites` (from/to, pending/accepted/declined/expired). Both are read-only to clients (select via `is_mess_member` / own invites) and published for Realtime. `lobby_create`, `lobby_join` (by id or code; the code counts as an invitation), `lobby_invite`, `lobby_decline`, `lobby_leave` (host leaving cancels) and `lobby_start` (host only; inserts Ludo/chess rooms, calls `cricket_create`/`thief_create` from 016; empty Ludo/cricket seats are bots, chess needs 2, Mess Thief 5). One open lobby per host per game. Idempotent; verified on PGlite (26 checks). Before 018 the workspace query fails quietly (`lobbies: null`) and the Arena opens boards directly as before.
    > **Current live project (verified 29 Nov 2026):** `010`, `011` and `012` are applied — `cycle_totals`, `game_roll`, `guild_look_open` and `my_challenges` all exist and answer with their own errors rather than “function not found”. The 27 Nov client predates them; the current bundle from 29 Nov includes them. **`013` is written but not yet applied**: run it before the next deploy, because terms acceptance, free Pro requests, reports, blocks and self-service deletion depend on it. The three live security findings it closes are detailed in [`AUDIT.md`](AUDIT.md); the Play submission steps are in [`PLAY_RELEASE.md`](PLAY_RELEASE.md).
 3. **Auth → Providers → Google**: enable, add the Google client ID/secret from Google Cloud Console. Authorised redirect URI in Google Cloud: `https://<project-ref>.supabase.co/auth/v1/callback`.
 4. **Auth → URL Configuration**:
@@ -606,6 +610,7 @@ bandwidth). Supabase stays the backend; only the web host changes.
 | `tests/i18n.test.ts` | interpolation, missing placeholders, every key present in Bangla, sample translations differ |
 | `tests/reminders.test.ts` | dues/duty/meals/poll/approval rules, tones/links, outstanding dues ordering, WhatsApp text |
 | `tests/chessBot.test.ts` | chess bot: legal moves at every level, finds mate in one, takes a free queen, null when mated, symmetric evaluation |
+| `tests/rooms.test.ts` | game board lifecycle: started per game, expiry and abandon thresholds, seated players, Games tab grouping, leave/resign/close rules (mirrors 017) |
 | `tests/thief.test.ts` | Mess Thief role deal, night/day resolution, tied vote, both win conditions, pick validation |
 | `tests/closeOut.test.ts` | close-out warnings (pending bazar, empty month, no deposits), informational dues/credit, transfer count |
 
@@ -727,6 +732,129 @@ badge). Type floor: 14 px body, 12 px metadata, 16 px inputs on phones so iOS ne
 The Bangla UI sets `letter-spacing: normal` on every element — the wide tracking used for Latin
 caps labels is unreadable in Bengali. Touch-target floor is 44 px at phone widths, enforced in the
 `Button`/`IconButton`/`Stepper`/`Tabs` primitives.
+
+### 19.1a Logo: the shared plate (4 Dec 2026)
+
+Replaced the tilted "MG on a shield with a pink ৳ coin" icon, which had three ideas fighting, a
+non-token pink, text that blurred below 48 px, and a shield every gaming app uses.
+
+**Who it is for.** Bangladeshi students and early-career professionals (18–30) in bachelor messes
+and hostel floors, Android-first, reading English and Bangla, who share one plate of costs every
+month. The mark had to say "we split this fairly" without words, so it works for both languages.
+
+**Directions considered.** (1) *Shared plate* — a mess plate from above cut into four shares, yours
+lifted off. (2) *Khata* — the manager's open notebook folded into an M with a tally. (3) *Guild
+handi* — a rice pot on a crest. The plate won: it is the meal and the settlement in one shape, it
+has no letters to localise, and it stays a clear four-part circle at 16 px. The khata leaned on
+Latin letters; the handi repeated the shield problem.
+
+**The mark.** An `ink-900` rounded tile, an `ink-800` plate with an `ink-700` rim, three
+`brand-400` shares and one `flame-500` share lifted past the rim: your share, the number the app
+settles. Four shares also read as four mates around one table. The same artwork works on light
+and dark grounds because it carries its own tile; on the dark rail it gets a `ring-white/15` edge.
+
+| File | Use |
+|---|---|
+| `src/components/LogoMark.tsx` | in-app mark (rail, phone header, auth, onboarding, landing, settlement printout). Colours are Tailwind token classes, no hex. `tile={false}` drops the tile; `title=""` hides it from screen readers when the word "MessGuild" sits beside it. |
+| `<LogoMark animated>` + `.logo-serve` in `src/index.css` | the splash moment: plate lands, three shares are dealt, yours lifts off with a small overshoot. Plays once in ~1.1 s, transform/opacity only, no JS; reduced motion shows the finished mark. |
+| `public/icon.svg`, `icon-512.png`, `icon-192.png`, `logo.png` | rounded tile (rx 112/512) for the manifest `any` icons, notifications and the SW shell |
+| `public/icon-maskable.svg`, `icon-maskable-512.png` | full-bleed tile, plate inside the 80 % safe circle |
+| `public/play-icon-512.png` | square, opaque 512 icon for the Play Console listing (Play rounds it) |
+| `public/favicon.svg`, `favicon-32.png` | favicon with bigger gaps and no rim so it holds at 16 px |
+| `public/apple-touch-icon.png` | 180 px square for iOS home screens |
+
+PNGs were rendered from the SVGs with headless Chrome at exact pixel size. The service-worker cache
+is `messguild-v4` so installed apps fetch the new icon. `public/og_image_1200x630.png` and the
+repository-root `logo.png` carry the new mark too.
+
+**Loading states.** `<LogoLoader>` (in `LogoMark.tsx`) replaces the old ring spinners for page and
+panel loads: the route fallback in `App.tsx`, the Admin page and the three game fallbacks in
+Arena. It uses `animated="loop"`: the serve plays once, then your share settles back onto the plate
+and lifts again every 1.6 s (`.logo-loop`, `logo-you-bob`). The splash screen uses the same loop.
+It is `role="status"` with a screen-reader label (`common.loading`, EN + BN). Button spinners
+(`Button loading`) stay small `Loader2` icons — a logo inside a button would be noise.
+
+**Brand files and video.** The marketing scripts in `Documentation/` (gitignored) now draw the mark
+from `Documentation/assets/logos/logo_glyph.png` / `logo_glyph_white.png` instead of thresholding the
+icon for white pixels. `Documentation/gen_logo_animation.py` writes the glyph SVGs, the stand-alone
+animated SVGs and a recording stage; the video files (MP4 intro, square MP4, transparent WebM,
+transparent PNG sequences) live in `Documentation/assets/logo-animation/`.
+
+### 19.1b Home: one answer first (4 Dec 2026)
+
+A design review found Home crowded: four loud surfaces (streak gradient, meal-rate gradient, two
+orange gradient buttons), the balance said twice and below the fold, caps micro-labels, and four
+icon-in-tile stat cards. Home now reads top to bottom as one story:
+
+1. **Balance hero** (`data-tour="balance"`, the page's only `bg-guild-hero`): "The mess owes you ৳…" /
+   "You owe ৳…" / "You are all square" as the heading, a status pill, the meal-rate line, and two
+   actions (See why → Settlement, Log meals & bazar). The breakdown (deposits, meal cost, utility
+   share, carried balance, total payable) sits beside it from `lg`, and behind a native
+   `<details>` "How it adds up" on phones so the answer stays above the fold.
+2. **Today** (`TodayCard`): a plain card. The streak is a line with a small flame tile, the
+   "still to log" nudge is a row with a secondary button, then the meal steppers. Its old
+   balance footer was removed (the hero says it).
+3. **Quest board** while quests are open.
+4. **This month**: one flat card of eight figures (rate, meals, bazar, pending, deposits, utility
+   share, members, bazar paid by me) split by hairlines, plus the deposits-vs-bazar bar. It
+   replaced the second gradient card and the four stat tiles.
+5. Reminders, notices, duty, member breakdown and the guild line, as before.
+
+Also: the header "Early access" gradient button is gone from Home (the sidebar and the card at the
+bottom keep it); the `gold` button variant is now solid `flame-400` with ink text (no gradient,
+4.5:1); the role label in the member table is sentence-case. New strings: `dash.thisMonth`,
+`dash.rateLine`, `dash.howItAddsUp` (EN + BN). Checked at 360 px and 1440 px, light and dark.
+
+### 19.1c Meals & Bazar cleanup (4 Dec 2026)
+
+Same rules as Home (§19.1b), applied to `src/pages/MealsBazar.tsx` and `StandingPlan.tsx`:
+
+- **Daily work first.** The meal grid tab opens on the day controls and the squad's steppers; the
+  "My usual meals" card (a set-once setting) moved below them. Your own card is first in the squad.
+- **Day controls in two rows.** Row 1: previous / date / next (+ "Today" only when you are on
+  another day). Row 2: editable/locked pill and "Fri · Meals 15". At 360 px nothing wraps on its own.
+- **No eyebrows or caps.** The "LIVE CYCLE" kicker and the Bazar/Utilities/Deposits kickers (they
+  repeated the tab names) are gone; every 9–11 px caps label is now 12 px sentence case. The month
+  in the subtitle reads "December 2026", not `2026-12`.
+- **Solid colour.** The selected weekday is solid `brand-600` (no gradient, no segment overlay); the
+  "Turn on usual meals" button is `primary`, not gold — gold stays for the one money-related call
+  to action on a screen.
+- `Tabs` (shared) now sets `type="button"` and `aria-pressed` on the active tab.
+
+Checked at 360 px (dark) and 1440 px (light).
+
+### 19.1d Arena cleanup (4 Dec 2026)
+
+Arena is allowed to be the loud screen — the game covers on the Games tab and the member-chosen
+guild banner keep their colour. What changed in `src/pages/Arena.tsx` is the chrome around them:
+
+- The "GAME NIGHT · GUILD ARENA" eyebrow is gone. Each poll card used to carry a caps kicker
+  ("POLLS"); general polls now have none, and governance polls show a `warn` pill (removal,
+  election).
+- Poll result bars are solid (`brand-200/70`, dark twin `brand-500/30`) with no segment overlay;
+  option text is 14 px.
+- The Pro challenge card has no amber gradient wash; its text is ink.
+- Guild tab: no blur blob on the banner, caps labels ("GUILD PROFILE", "GLOBAL RANK", banner names,
+  "EMBLEM") are sentence case, and the rank block left-aligns when it wraps on phones.
+- Leaderboard medals (1st/2nd/3rd) are solid amber / ink / orange instead of gradients.
+- Every 10–11 px label is 12 px.
+
+Checked at 360 px (light, all three tabs) and 1440 px (dark).
+
+### 19.1e Hub and Settlement cleanup (4 Dec 2026)
+
+Same rules as Home, Meals and Arena: one bold surface, solid colours, sentence-case labels, 12 px floor.
+
+- **Hub:** the page and board kicker eyebrows are gone. A governance poll is marked with a `warn` Pill,
+  as in Arena. The member's own chat bubble, the bazar-duty date tile and the Pro card are now solid
+  (`bg-brand-600`, `bg-ink-900`) instead of gradients. Caps micro-labels became `text-xs font-semibold`,
+  and every `text-[8–11px]` became `text-xs`.
+- **Settlement:** the Branded PDF button is solid `bg-flame-400 text-ink-900`, and the statement's top
+  stripe is solid brand. The kicker is a sentence-case brand line, and the table headers and stat
+  labels are sentence case. The "Total dues" and "Total refundable" boxes gained dark twins
+  (`dark:bg-rose-500/10`, `dark:bg-emerald-500/10`); before this they were light panels in dark mode.
+  The `print:` classes are unchanged.
+- **SettlementCard:** the same label and type-floor fixes.
 
 ### 19.2 The application shell
 
@@ -1586,4 +1714,55 @@ This is the first step of the "game-night shell, ledger-grade core" direction: d
   - **Automatic turns:** with no legal move, your turn passes by itself; with exactly one, the pawn moves by itself.
   - **On screen:** seat cards follow the board's corners and show how many pawns are home and who is thinking, and a "What just happened" log lists rolls, moves, cuts, pawns home and passes.
 - **Verified:** typecheck, lint (0 errors), 148 tests, audit and build pass. In the demo: chess vs bot, and a Ludo game against three bots played by script for 45 s, at 360 and 375 px (no horizontal scroll) and at 1366×768 (window 1280×722, Ludo board 623 px, nothing scrolls). Not yet played on the live project with two phones.
+
+---
+
+## 40. Leftover game boards close by themselves (4 December 2026)
+
+- **Why:** a board only ended when someone won, so the Games tab filled up with boards nobody would finish.
+- **Lifetime** (`src/lib/games/rooms.ts`, mirrored by `game_tidy()` in migration 017):
+  - A board nobody started closes after **2 hours** ("Closed: nobody started it").
+  - A started board with no move closes after **24 hours**, **72 hours** for chess and **6 hours** for Mess Thief ("Closed: no move for too long").
+  - A board that just ended stays in its group for an hour so the players see the result, then moves to Recent results.
+- **Leave and close** (`game_leave`):
+  - **Ludo:** your seats become bots; the last human leaving closes the board.
+  - **Chess and cricket:** leaving a started game resigns it to the other player. Leaving one nobody has moved in just closes it.
+  - **Mess Thief:** only its host can end it.
+  - **Not seated:** the opener or a manager can close a board they are not playing on.
+  - Every Leave asks for confirmation, and none of these pay points. Chess still pays only a real checkmate, and Ludo only all four pawns home.
+- **Games tab:** "Your games", then "Other games in the mess" (collapsed), then "Recent results" (last 7 days, 5 at most). Rows use 14 px titles and show who is playing and the last move. A closed board opens with a line saying why it closed.
+- **Before 017 runs:** nothing is deleted. The list hides quiet boards by the same rules, and Leave says the database update is needed. The demo applies the same rules locally.
+- **Verified:** typecheck, lint (0 errors), 159 tests (new `tests/rooms.test.ts`), audit and build pass. Migration 017 was run twice on PGlite with a stub schema: 23 checks passed. Checked in the demo at 375 px and 1366×768: the groups, Leave on an unstarted cricket board, the closed notice and the automatic expiry.
+
+---
+
+## 41. Lobbies, invites and the game bell (4 December 2026)
+
+- **Why:** the host used to seat mates without asking them, and there was no way to say "who wants to play?". Now a game is a request that mates accept.
+- **Opening a game** (`LobbySetup` in `src/components/game/Lobby.tsx`):
+  - Pick the table (Ludo: two or four players).
+  - Pick who can join: **anyone in the mess** (the lobby is listed for everyone) or **invite only** (only invited mates, or anyone with the code).
+  - Optionally tick mates to invite.
+  - Ludo and cricket also have **Play bots now**, which opens and starts the lobby in one go.
+- **The lobby** (`LobbyPanel`):
+  - Seats fill live, and the host has a crown. Empty Ludo and cricket seats say "bot if empty".
+  - It lists invited mates who have not answered yet, and closes after 30 minutes.
+  - The code has Copy and Share buttons. Share uses the phone's share sheet with a `#/arena?join=CODE` link that opens the Arena and takes the seat.
+  - Anyone seated can invite more mates.
+  - The host has **Start**, which becomes "Start now (bots fill the rest)" when seats are free, and **Cancel lobby**. Others can leave.
+  - When the host starts, every seated phone opens the board by itself.
+- **Arena → Games:** a **Join a game** section lists lobbies you are in, invited to, or can join, and has a field to type a code.
+- **The bell** (`src/components/InviteBell.tsx`, `src/lib/games/lobby.ts`):
+  - Pending invites show as a count on a bell: always in the desktop sidebar, and in the phone header only while an invite is waiting, where it takes the theme button's place.
+  - It opens a list with Join and "Not now".
+  - A new invite also raises a device notification if the member allowed notifications. This only works while the app is open; see `notify.ts`.
+  - The dialog is rendered at the page root, so the header's button styles do not leak into it.
+- **Live updates:** `game_lobbies` and `game_invites` are on their own Realtime channel (`messguild-lobbies`), so a project without 018 keeps its normal live updates. Any change reloads the workspace, which now carries `lobbies` (open, plus recently started) and `invites`.
+- **Demo:** a mate invites the demo player to a cricket match, so the bell has something to show. When you join, that mate starts the match. In lobbies you open, mates join cricket and Mess Thief games (they play those as bots) and leave Ludo and chess invites unanswered.
+- **Before 018 runs:** `ws.lobbies` is null, and the game cards open the old seat pickers and create boards directly.
+- **Verified:**
+  - Typecheck, lint (0 errors), 159 tests, audit and build pass.
+  - Migration 018 was run twice on PGlite: 26 checks passed.
+  - In the demo (375 px and 1366×768): the bell, Join and the host starting the match, which opened the cricket board by itself; a Mess Thief lobby filling to 5/7 and starting; and Ludo "Play bots now" (623 px board).
+  - Not yet tried with two real phones on the live project.
 

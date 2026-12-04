@@ -65,8 +65,7 @@ export function Hub() {
   return (
     <div className="space-y-4">
       <div>
-        <p className="hud-kicker">{t('hub.kicker')}</p>
-        <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-ink-900">{t('nav.hub')}</h1>
+        <h1 className="text-2xl font-extrabold tracking-tight text-ink-900">{t('nav.hub')}</h1>
         <p className="mt-1 text-sm text-ink-500">{t('hub.subtitle')}</p>
       </div>
 
@@ -205,9 +204,8 @@ function BoardTab() {
       <div className="hud-panel flex h-[calc(100dvh-15rem)] min-h-[26rem] flex-col lg:h-[70vh]" data-tour="hub-chat">
         <div className="flex items-center justify-between border-b border-ink-100 px-4 py-3">
           <div>
-            <p className="hud-kicker">{t('hub.tabBoard')}</p>
-            <p className="mt-0.5 text-sm font-extrabold text-ink-900">{t('hub.boardTitle')}</p>
-            <p className="text-[11px] text-ink-400">{t('hub.kept', { count: messages.length })}</p>
+            <p className="text-sm font-extrabold text-ink-900">{t('hub.boardTitle')}</p>
+            <p className="text-xs text-ink-400">{t('hub.kept', { count: messages.length })}</p>
           </div>
           <div className="flex items-center gap-1.5">
             {canManage ? (
@@ -237,7 +235,7 @@ function BoardTab() {
                     size="xs"
                   />
                   <div className={`max-w-[82%] ${mine ? 'text-right' : ''}`}>
-                    <p className="mb-0.5 flex items-center gap-1 text-[10px] font-bold text-ink-400">
+                    <p className="mb-0.5 flex items-center gap-1 text-xs font-bold text-ink-400">
                       <span>
                         {member?.profile.full_name ?? 'Member'} · {timeAgo(message.created_at)}
                       </span>
@@ -262,12 +260,12 @@ function BoardTab() {
                         message.is_announcement
                           ? 'border border-amber-200 bg-amber-50 text-amber-900'
                           : mine
-                            ? 'bg-gradient-to-br from-brand-600 to-brand-700 text-white shadow-[0_8px_18px_-14px_rgba(12,130,121,0.9)]'
+                            ? 'bg-brand-600 text-white'
                             : 'bg-ink-100 text-ink-800'
                       }`}
                     >
                       {message.is_announcement ? (
-                        <p className="mb-1 flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wide text-amber-700">
+                        <p className="mb-1 flex items-center gap-1 text-xs font-semibold text-amber-700">
                           <Megaphone className="h-3 w-3" /> {t('hub.announcement')}
                         </p>
                       ) : null}
@@ -303,16 +301,16 @@ function BoardTab() {
             {canManage ? (
               <button
                 onClick={() => setAnnouncement((value) => !value)}
-                className={`inline-flex min-h-11 items-center gap-1 rounded-full px-3 py-2 text-[11px] font-bold transition sm:min-h-0 sm:px-2 sm:py-1 sm:text-[10px] ${
+                className={`inline-flex min-h-11 items-center gap-1 rounded-full px-3 py-2 text-xs font-bold transition sm:min-h-0 sm:px-2 sm:py-1 sm:text-xs ${
                   announcement ? 'bg-amber-100 text-amber-800' : 'bg-ink-100 text-ink-500 hover:bg-ink-200'
                 }`}
               >
                 <Megaphone className="h-3 w-3" /> {announcement ? t('hub.pinned') : t('hub.pin')}
               </button>
             ) : (
-              <span className="text-[10px] text-ink-400">{t('hub.managersPin')}</span>
+              <span className="text-xs text-ink-400">{t('hub.managersPin')}</span>
             )}
-            <span className="text-[10px] text-ink-300">{t('hub.enterHint')}</span>
+            <span className="text-xs text-ink-300">{t('hub.enterHint')}</span>
           </div>
         </div>
       </div>
@@ -327,23 +325,23 @@ function BoardTab() {
               .reverse()
               .map((message) => (
                 <div key={message.id} className="rounded-xl border border-amber-100 bg-amber-50/70 p-2.5">
-                  <p className="line-clamp-3 text-[11px] leading-relaxed text-amber-900">{message.content}</p>
-                  <p className="mt-1 text-[10px] font-semibold text-amber-600">
+                  <p className="line-clamp-3 text-xs leading-relaxed text-amber-900">{message.content}</p>
+                  <p className="mt-1 text-xs font-semibold text-amber-600">
                     {memberOf(message.user_id)?.profile.full_name ?? 'Admin'} · {timeAgo(message.created_at)}
                   </p>
                 </div>
               ))}
             {ws.messages.filter((message) => message.is_announcement).length === 0 ? (
-              <p className="rounded-lg bg-ink-50 px-3 py-2 text-[11px] text-ink-500">{t('hub.noAnnouncements')}</p>
+              <p className="rounded-lg bg-ink-50 px-3 py-2 text-xs text-ink-500">{t('hub.noAnnouncements')}</p>
             ) : null}
           </div>
         </div>
 
         <div className="hud-panel p-4">
-          <p className="flex items-center gap-1.5 text-[11px] font-bold text-ink-700">
+          <p className="flex items-center gap-1.5 text-xs font-bold text-ink-700">
             <ShieldCheck className="h-3.5 w-3.5 text-brand-600" /> {t('hub.freeTierSafe')}
           </p>
-          <p className="mt-1 text-[11px] leading-relaxed text-ink-500">{t('hub.freeTierBody')}</p>
+          <p className="mt-1 text-xs leading-relaxed text-ink-500">{t('hub.freeTierBody')}</p>
         </div>
       </div>
 
@@ -411,7 +409,7 @@ function BoardTab() {
             const reported = report.target_user_id ? memberOf(report.target_user_id) : undefined
             return (
               <div key={report.id} className="rounded-xl border border-ink-100 bg-white p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-ink-400">
+                <p className="text-xs font-semibold text-ink-400">
                   {report.reason} · {timeAgo(report.created_at)}
                 </p>
                 <p className="mt-1 line-clamp-3 text-xs text-ink-700">
@@ -420,7 +418,7 @@ function BoardTab() {
                       ? `${t('mod.memberReport')}: ${memberName(reported)}`
                       : report.details)}
                 </p>
-                <p className="mt-1 text-[10px] text-ink-400">
+                <p className="mt-1 text-xs text-ink-400">
                   {t('mod.reporter')} {reporter ? memberName(reporter) : 'Member'}
                 </p>
                 <div className="mt-2 flex gap-2">
@@ -518,15 +516,15 @@ function RosterTab() {
               <div key={duty.id} className={`hud-panel p-4 ${isMine ? 'ring-1 ring-amber-300/70' : ''}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl bg-gradient-to-b from-brand-600 to-brand-700 text-white shadow-[0_8px_16px_-12px_rgba(12,130,121,0.9)]">
-                      <span className="text-[8px] font-bold uppercase opacity-80">{shortDate(duty.scheduled_date).split(' ')[1]}</span>
+                    <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl bg-brand-600 text-white">
+                      <span className="text-xs font-semibold leading-none opacity-85">{shortDate(duty.scheduled_date).split(' ')[1]}</span>
                       <span className="text-sm font-extrabold leading-none">{shortDate(duty.scheduled_date).split(' ')[0]}</span>
                     </div>
                     <div>
                       <p className="text-xs font-extrabold text-ink-900">
                         {nameOf(duty.assigned_user_id)} {isMine ? <span className="text-amber-700">{t('dash.you')}</span> : null}
                       </p>
-                      <p className="text-[10px] font-semibold text-ink-400">{relativeDay(duty.scheduled_date)} · {weekdayLabel(duty.scheduled_date)}</p>
+                      <p className="text-xs font-semibold text-ink-400">{relativeDay(duty.scheduled_date)} · {weekdayLabel(duty.scheduled_date)}</p>
                     </div>
                   </div>
                   {member ? (
@@ -535,7 +533,7 @@ function RosterTab() {
                 </div>
 
                 {duty.market_route_notes ? (
-                  <p className="mt-2.5 rounded-lg bg-ink-50 px-2.5 py-2 text-[11px] leading-relaxed text-ink-600">
+                  <p className="mt-2.5 rounded-lg bg-ink-50 px-2.5 py-2 text-xs leading-relaxed text-ink-600">
                     🗺️ {duty.market_route_notes}
                   </p>
                 ) : null}
@@ -543,7 +541,7 @@ function RosterTab() {
                 {duty.shopping_list.length ? (
                   <ul className="mt-2 flex flex-wrap gap-1">
                     {duty.shopping_list.map((item) => (
-                      <li key={item} className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-ink-600 ring-1 ring-ink-100">
+                      <li key={item} className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-ink-600 ring-1 ring-ink-100">
                         {item}
                       </li>
                     ))}
@@ -599,8 +597,8 @@ function RosterTab() {
             history.map((duty) => (
               <div key={duty.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-bold text-ink-700">{nameOf(duty.assigned_user_id)}</span>
-                  <span className="text-[10px] text-ink-400">{shortDate(duty.scheduled_date)}</span>
+                  <span className="text-xs font-bold text-ink-700">{nameOf(duty.assigned_user_id)}</span>
+                  <span className="text-xs text-ink-400">{shortDate(duty.scheduled_date)}</span>
                 </div>
                 <Pill tone={duty.status === 'completed' ? 'success' : 'danger'}>{duty.status}</Pill>
               </div>
@@ -729,7 +727,7 @@ function CouncilTab() {
   return (
     <div className="space-y-4">
       {!isAdmin ? (
-        <p className="rounded-xl bg-brand-50 px-3 py-2.5 text-[11px] font-medium leading-relaxed text-brand-800">
+        <p className="rounded-xl bg-brand-50 px-3 py-2.5 text-xs font-medium leading-relaxed text-brand-800">
           {t('gov.managerMoney')}
         </p>
       ) : null}
@@ -764,27 +762,27 @@ function CouncilTab() {
               />
               <div className="min-w-0">
                 <p className="truncate text-sm font-extrabold text-ink-900">{manager.profile.full_name}</p>
-                <p className="text-[10px] text-ink-500">
+                <p className="text-xs text-ink-500">
                   {term ? t('gov.managerSince', { date: shortDate(term.starts_on) }) : t('gov.managerVoted')}
                 </p>
               </div>
             </div>
           ) : (
-            <p className="rounded-xl bg-ink-50 px-3 py-2.5 text-[11px] text-ink-500">{t('gov.managerNone')}</p>
+            <p className="rounded-xl bg-ink-50 px-3 py-2.5 text-xs text-ink-500">{t('gov.managerNone')}</p>
           )}
-          <p className="mt-3 text-[11px] leading-relaxed text-ink-500">{t('gov.managerMoney')}</p>
+          <p className="mt-3 text-xs leading-relaxed text-ink-500">{t('gov.managerMoney')}</p>
         </div>
 
         <div className="hud-panel p-4">
           <SectionHeading title={t('gov.requests')} hint={t('gov.requestsHint')} />
           {myRequest ? (
             <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5">
-              <p className="text-[11px] font-bold text-amber-900">
+              <p className="text-xs font-bold text-amber-900">
                 {t('gov.yourRequest', {
                   kind: myRequest.kind === 'delete' ? t('gov.kindDelete') : t('gov.kindLeave'),
                 })}
               </p>
-              {myRequest.note ? <p className="mt-1 text-[11px] text-amber-800">{myRequest.note}</p> : null}
+              {myRequest.note ? <p className="mt-1 text-xs text-amber-800">{myRequest.note}</p> : null}
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {canLeaveWithoutWaiting(myRequest) ? (
                   <Button
@@ -810,7 +808,7 @@ function CouncilTab() {
           {isAdmin ? (
             <div className="space-y-2">
               {inbox.length === 0 ? (
-                <p className="rounded-lg bg-ink-50 px-3 py-2 text-[11px] text-ink-500">{t('gov.noRequests')}</p>
+                <p className="rounded-lg bg-ink-50 px-3 py-2 text-xs text-ink-500">{t('gov.noRequests')}</p>
               ) : (
                 inbox.map((request) => (
                   <div key={request.id} className="rounded-xl border border-ink-100 p-2.5">
@@ -820,11 +818,11 @@ function CouncilTab() {
                           {nameOf(request.user_id)} ·{' '}
                           {request.kind === 'delete' ? t('gov.kindDelete') : t('gov.kindLeave')}
                         </p>
-                        <p className="text-[10px] text-ink-400">
+                        <p className="text-xs text-ink-400">
                           {t('gov.requestedBy', { when: timeAgo(request.created_at) })}
                         </p>
                         {request.note ? (
-                          <p className="mt-1 text-[11px] leading-relaxed text-ink-600">{request.note}</p>
+                          <p className="mt-1 text-xs leading-relaxed text-ink-600">{request.note}</p>
                         ) : null}
                       </div>
                       <button
@@ -865,7 +863,7 @@ function CouncilTab() {
           {handled.length ? (
             <div className="mt-3 space-y-1.5">
               {handled.map((request) => (
-                <div key={request.id} className="flex items-center justify-between gap-2 text-[10px] text-ink-500">
+                <div key={request.id} className="flex items-center justify-between gap-2 text-xs text-ink-500">
                   <span className="truncate">
                     {nameOf(request.user_id)} · {request.kind === 'delete' ? t('gov.kindDelete') : t('gov.kindLeave')}
                   </span>
@@ -922,13 +920,13 @@ function CouncilTab() {
 
               return (
                 <div key={poll.id} className="hud-panel p-4">
-                  <p className="hud-kicker">
-                    {poll.kind === 'member_removal' ? t('gov.removal') : t('gov.electionTitle')}
+                  <p className="mb-1.5">
+                    <Pill tone="warn">{poll.kind === 'member_removal' ? t('gov.removal') : t('gov.electionTitle')}</Pill>
                   </p>
-                  <div className="mt-1.5 flex items-start justify-between gap-2">
+                  <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-sm font-extrabold leading-snug text-ink-900">{poll.question}</p>
-                      <p className="mt-1 text-[10px] text-ink-400">
+                      <p className="mt-1 text-xs text-ink-400">
                         {t('gov.turnout', {
                           votes: progress.votes,
                           members: progress.activeMembers,
@@ -950,7 +948,7 @@ function CouncilTab() {
                     />
                   </div>
                   <p
-                    className={`mt-1 text-[10px] font-semibold ${
+                    className={`mt-1 text-xs font-semibold ${
                       progress.quorumMet ? 'text-emerald-700' : 'text-amber-700'
                     }`}
                   >
@@ -963,7 +961,7 @@ function CouncilTab() {
                     {poll.options.map((option, index) => (
                       <li
                         key={`${poll.id}-${index}`}
-                        className="flex items-center justify-between rounded-lg bg-ink-50 px-2.5 py-1.5 text-[11px]"
+                        className="flex items-center justify-between rounded-lg bg-ink-50 px-2.5 py-1.5 text-xs"
                       >
                         <span className="truncate font-semibold text-ink-700">{option}</span>
                         <span className="shrink-0 font-extrabold tabular-nums text-ink-500">
@@ -974,7 +972,7 @@ function CouncilTab() {
                   </ul>
 
                   {poll.result_applied ? (
-                    <p className="mt-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800">
+                    <p className="mt-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800">
                       {poll.kind === 'member_removal'
                         ? outcome === 'remove_and_ban'
                           ? t('gov.removedBanned')
@@ -994,7 +992,7 @@ function CouncilTab() {
                     {poll.kind === 'member_removal' && poll.target_user_id ? (
                       <button
                         onClick={() => downloadMemberStatement(ws, poll.target_user_id as string)}
-                        className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-[10px] font-bold text-brand-700 hover:bg-brand-50"
+                        className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-xs font-bold text-brand-700 hover:bg-brand-50"
                       >
                         <Download className="h-3 w-3" /> {t('gov.exportStatement')}
                         {targetName ? ` · ${targetName}` : ''}
@@ -1297,7 +1295,7 @@ function SettingsTab() {
 
           <div className="flex items-center justify-between rounded-xl bg-brand-50 px-3 py-2.5">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-wide text-brand-700">{t('hub.inviteCode')}</p>
+              <p className="text-xs font-semibold text-brand-700">{t('hub.inviteCode')}</p>
               <p className="font-mono text-lg font-extrabold tracking-[0.25em] text-brand-900">{ws.mess.invite_code}</p>
             </div>
             <div className="flex shrink-0 items-center gap-1">
@@ -1331,10 +1329,10 @@ function SettingsTab() {
         </Button>
 
         <div className="mt-4">
-          <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-ink-400">
+          <p className="mb-1 text-xs font-semibold text-ink-400">
             {t('hub.members', { count: ws.members.filter((m) => m.status === 'active').length })}
           </p>
-          {isAdmin ? <p className="mb-2 text-[10px] text-ink-400">{t('hub.membersHint')}</p> : null}
+          {isAdmin ? <p className="mb-2 text-xs text-ink-400">{t('hub.membersHint')}</p> : null}
           <div className="divide-y divide-ink-100 rounded-xl border border-ink-100">
             {ws.members
               .filter((member) => member.status === 'active')
@@ -1346,13 +1344,13 @@ function SettingsTab() {
                       {member.profile.full_name}{' '}
                       {member.user_id === user.id ? <span className="text-brand-600">{t('dash.you')}</span> : null}
                     </p>
-                    <p className="text-[10px] text-ink-400">{member.profile.email || member.profile.xp_points + ' XP'}</p>
+                    <p className="text-xs text-ink-400">{member.profile.email || member.profile.xp_points + ' XP'}</p>
                   </div>
                   {isAdmin && member.user_id !== user.id ? (
                     <>
                       <select
                         aria-label={t('hub.role')}
-                        className="rounded-lg border border-ink-200 bg-white px-1.5 py-1 text-[10px] font-bold text-ink-700"
+                        className="rounded-lg border border-ink-200 bg-white px-1.5 py-1 text-xs font-bold text-ink-700"
                         value={member.role}
                         disabled={busy}
                         onChange={(event) => {
@@ -1400,7 +1398,7 @@ function SettingsTab() {
                 {canManage && entry.status === 'open' ? (
                   <button
                     onClick={() => setClosing(entry)}
-                    className="inline-flex min-h-9 items-center rounded-md px-2 py-1 text-[11px] font-bold text-rose-600 transition hover:bg-rose-50 max-md:min-h-11"
+                    className="inline-flex min-h-9 items-center rounded-md px-2 py-1 text-xs font-bold text-rose-600 transition hover:bg-rose-50 max-md:min-h-11"
                   >
                     {t('hub.reviewClose')}
                   </button>
@@ -1424,7 +1422,7 @@ function SettingsTab() {
             </Button>
           </div>
         ) : null}
-        <p className="mt-2 text-[10px] leading-relaxed text-ink-400">
+        <p className="mt-2 text-xs leading-relaxed text-ink-400">
           {t('hub.cyclesNote')}
         </p>
       </div>
@@ -1432,11 +1430,11 @@ function SettingsTab() {
       <div className="space-y-3">
         {!isPro ? (
           <div className="card overflow-hidden">
-            <div className="bg-gradient-to-br from-ink-900 to-brand-800 p-4 text-white">
+            <div className="bg-ink-900 p-4 text-white">
               <p className="flex items-center gap-1.5 text-sm font-extrabold">
                 <Crown className="h-4 w-4 text-amber-300" /> {t('hub.proTitle')}
               </p>
-              <p className="mt-1 text-[11px] text-white/70">{t('hub.proBody')}</p>
+              <p className="mt-1 text-xs text-white/70">{t('hub.proBody')}</p>
             </div>
             <div className="p-3">
               <Button className="w-full" variant="gold" onClick={openUpgrade}>
@@ -1459,7 +1457,7 @@ function SettingsTab() {
           <div className="card p-4">
             <SectionHeading title={t('hub.joinRequests')} hint={t('hub.joinRequestsHint')} />
             {joinRequests.length === 0 ? (
-              <p className="rounded-lg bg-ink-50 px-3 py-2 text-[11px] text-ink-500">
+              <p className="rounded-lg bg-ink-50 px-3 py-2 text-xs text-ink-500">
                 {t('hub.noJoinRequests')}
               </p>
             ) : (
@@ -1478,7 +1476,7 @@ function SettingsTab() {
                       <p className="truncate text-xs font-bold text-ink-900">
                         {request.profile?.full_name ?? 'New mate'}
                       </p>
-                      <p className="text-[10px] text-ink-400">
+                      <p className="text-xs text-ink-400">
                         {request.profile?.email || t('hub.joinRequested', { when: timeAgo(request.created_at) })}
                       </p>
                     </div>
@@ -1517,7 +1515,7 @@ function SettingsTab() {
               {duplicates.map((pair) => (
                 <p
                   key={`${pair.first.id}-${pair.second.id}`}
-                  className="text-[11px] leading-relaxed text-ink-600"
+                  className="text-xs leading-relaxed text-ink-600"
                 >
                   {t('hub.duplicateBody', {
                     first: labelOf(pair.first),
@@ -1539,7 +1537,7 @@ function SettingsTab() {
                 type="button"
                 onClick={() => setTheme(value)}
                 aria-pressed={theme === value}
-                className={`min-h-11 flex-1 rounded-lg border px-3 py-2 text-[11px] font-bold transition ${
+                className={`min-h-11 flex-1 rounded-lg border px-3 py-2 text-xs font-bold transition ${
                   theme === value
                     ? 'border-brand-300 bg-brand-50 text-brand-800'
                     : 'border-ink-200 bg-white text-ink-500 hover:border-brand-200'
@@ -1559,15 +1557,15 @@ function SettingsTab() {
             </Button>
             {errorRows ? (
               errorRows.length === 0 ? (
-                <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-800">
+                <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
                   {t('hub.noErrors')}
                 </p>
               ) : (
                 <div className="mt-2 space-y-1.5">
                   {errorRows.map((row) => (
                     <div key={row.id} className="rounded-lg bg-ink-50 px-2.5 py-2">
-                      <p className="line-clamp-2 text-[11px] font-semibold text-ink-800">{row.message}</p>
-                      <p className="mt-0.5 text-[10px] text-ink-400">
+                      <p className="line-clamp-2 text-xs font-semibold text-ink-800">{row.message}</p>
+                      <p className="mt-0.5 text-xs text-ink-400">
                         {t('hub.errorAt', { route: row.route || '/', when: timeAgo(row.created_at) })}
                       </p>
                     </div>
@@ -1595,9 +1593,9 @@ function SettingsTab() {
               <Download className="h-4 w-4" /> {t('hub.exportCsv')}
             </Button>
           </div>
-          <p className="mt-2 text-[10px] leading-relaxed text-ink-400">{t('hub.exportHint')}</p>
+          <p className="mt-2 text-xs leading-relaxed text-ink-400">{t('hub.exportHint')}</p>
           {myRequest ? (
-            <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[10px] font-semibold leading-relaxed text-amber-800">
+            <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold leading-relaxed text-amber-800">
               {t('gov.yourRequest', {
                 kind: myRequest.kind === 'delete' ? t('gov.kindDelete') : t('gov.kindLeave'),
               })}
@@ -1615,7 +1613,7 @@ function SettingsTab() {
           >
             <ShieldAlert className="h-3 w-3" /> {t('gov.requestDeletion')}
           </button>
-          <p className="mt-2 text-[10px] leading-relaxed text-ink-300">{t('hub.accountDeleteNote')}</p>
+          <p className="mt-2 text-xs leading-relaxed text-ink-300">{t('hub.accountDeleteNote')}</p>
         </div>
 
         <div className="card p-4">
@@ -1637,13 +1635,13 @@ function SettingsTab() {
           {platformAdmin ? (
             <Link
               to="/admin"
-              className="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-[11px] font-bold text-brand-800 transition hover:bg-brand-100"
+              className="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-bold text-brand-800 transition hover:bg-brand-100"
             >
               <ShieldCheck className="h-3.5 w-3.5" /> Platform admin console
             </Link>
           ) : null}
           <div className="mt-3 border-t border-ink-100 pt-3">
-            <p className="text-[10px] font-bold uppercase tracking-wide text-ink-400">
+            <p className="text-xs font-semibold text-ink-400">
               {t('hub.legalHint')}
             </p>
             <div className="mt-1 flex flex-wrap gap-x-4 text-xs font-bold">
@@ -1655,7 +1653,7 @@ function SettingsTab() {
               </Link>
             </div>
           </div>
-          <p className="mt-3 flex items-center gap-1 text-[10px] text-ink-400">
+          <p className="mt-3 flex items-center gap-1 text-xs text-ink-400">
             <ShieldCheck className="h-3 w-3" />{' '}
             {backend.mode === 'demo' ? t('hub.demoFooter') : t('hub.liveFooter')}
           </p>
@@ -1681,7 +1679,7 @@ function SettingsTab() {
         {closingReview ? (
           <div className="space-y-4">
             <div>
-              <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-ink-400">
+              <p className="mb-2 text-xs font-semibold text-ink-400">
                 {t('hub.closeSummary')}
               </p>
               <div className="grid grid-cols-2 gap-2">
@@ -1701,7 +1699,7 @@ function SettingsTab() {
                   },
                 ].map((stat) => (
                   <div key={stat.label} className="rounded-xl bg-ink-50 px-3 py-2">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-ink-400">
+                    <p className="text-xs font-semibold text-ink-400">
                       {stat.label}
                     </p>
                     <p className="mt-0.5 text-sm font-extrabold tabular-nums text-ink-900">{stat.value}</p>
@@ -1712,7 +1710,7 @@ function SettingsTab() {
 
             <div className="space-y-2">
               {closingReview.issues.length === 0 ? (
-                <p className="flex items-start gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-[11px] font-semibold text-emerald-800">
+                <p className="flex items-start gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-800">
                   <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   {t('hub.closeReady')}
                 </p>
@@ -1720,7 +1718,7 @@ function SettingsTab() {
                 closingReview.issues.map((issue) => (
                   <p
                     key={issue.kind}
-                    className={`flex items-start gap-2 rounded-xl px-3 py-2.5 text-[11px] font-medium ${
+                    className={`flex items-start gap-2 rounded-xl px-3 py-2.5 text-xs font-medium ${
                       issue.tone === 'warn' ? 'bg-amber-50 text-amber-800' : 'bg-ink-50 text-ink-600'
                     }`}
                   >
@@ -1734,13 +1732,13 @@ function SettingsTab() {
                 ))
               )}
               {closingReview.transfers > 0 ? (
-                <p className="rounded-xl bg-brand-50 px-3 py-2.5 text-[11px] font-semibold text-brand-800">
+                <p className="rounded-xl bg-brand-50 px-3 py-2.5 text-xs font-semibold text-brand-800">
                   {t('hub.closeTransfers', { count: closingReview.transfers })}
                 </p>
               ) : null}
             </div>
 
-            <p className="text-[11px] leading-relaxed text-ink-500">{t('hub.closeLockNote')}</p>
+            <p className="text-xs leading-relaxed text-ink-500">{t('hub.closeLockNote')}</p>
           </div>
         ) : null}
       </Modal>

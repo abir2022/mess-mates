@@ -1,4 +1,5 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Bot,
   Check,
@@ -6,6 +7,7 @@ import {
   Dices,
   Gamepad2,
   Lock,
+  LogOut,
   Megaphone,
   Plus,
   RefreshCw,
@@ -25,9 +27,13 @@ import { START_FEN } from '../lib/chess'
 import { createHandCricket } from '../lib/games/handCricket'
 import { createLudo } from '../lib/games/ludo'
 import { THIEF_MAX_PLAYERS, THIEF_MIN_PLAYERS } from '../lib/games/thief'
+import { groupRooms, roomClosedReason, roomPlayers, roomStarted } from '../lib/games/rooms'
+import { LobbyPanel, LobbySetup } from '../components/game/Lobby'
+import { LOBBY_TITLE, type LobbyGame } from '../lib/games/lobby'
 import type { GameRoom, GameType, MessChallenge, MessMember } from '../lib/types'
 import { pollProgress } from '../lib/governance'
 import { GameCover } from '../components/game/GameCovers'
+import { LogoLoader } from '../components/LogoMark'
 import { GamesMigrationError, MigrationError, avatarFrames, bannerClass, guildBanners, guildEmblems } from '../lib/backend'
 import { GuildLooks } from '../components/GuildLooks'
 import { localDigits, timeAgo } from '../lib/format'
@@ -46,7 +52,13 @@ const LudoGame = lazy(() => import('../components/LudoGame').then((module) => ({
 type ArenaTab = 'polls' | 'games' | 'guild'
 
 export function Arena() {
-  const [tab, setTab] = useState<ArenaTab>('polls')
+  // A shared join link, the bell or `?tab=games` land on the Games tab.
+  const [search] = useSearchParams()
+  const wantsGames = search.has('join') || search.has('lobby') || search.get('tab') === 'games'
+  const [tab, setTab] = useState<ArenaTab>(wantsGames ? 'games' : 'polls')
+  useEffect(() => {
+    if (wantsGames) setTab('games')
+  }, [wantsGames])
   const { ws } = useApp()
   const { t } = useI18n()
 
@@ -54,8 +66,7 @@ export function Arena() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3" data-tour="arena-points">
         <div>
-          <p className="hud-kicker">{t('arena.kicker')}</p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-ink-900">{t('nav.arena')}</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink-900">{t('nav.arena')}</h1>
           <p className="mt-1 text-sm text-ink-500">{t('arena.subtitle')}</p>
         </div>
         {ws ? (
@@ -153,17 +164,15 @@ function PollsTab() {
             const status = closingLabel(poll.closes_at)
             return (
               <div key={poll.id} className="hud-panel p-4">
-                <p className="hud-kicker">
-                  {poll.kind === 'general'
-                    ? t('arena.tabPolls')
-                    : poll.kind === 'member_removal'
-                      ? t('gov.removal')
-                      : t('gov.electionTitle')}
-                </p>
-                <div className="mt-1.5 flex items-start justify-between gap-2">
+                {poll.kind !== 'general' ? (
+                  <p className="mb-1.5">
+                    <Pill tone="warn">{poll.kind === 'member_removal' ? t('gov.removal') : t('gov.electionTitle')}</Pill>
+                  </p>
+                ) : null}
+                <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-sm font-extrabold leading-snug text-ink-900">{poll.question}</p>
-                    <p className="mt-1 text-[11px] text-ink-400">
+                    <p className="mt-1 text-xs text-ink-400">
                       {t('arena.by', { name: nameOf(poll.created_by), status: t(status.key, status.vars) })}
                     </p>
                   </div>
@@ -179,7 +188,7 @@ function PollsTab() {
                   (() => {
                     const progress = pollProgress(poll, votes, activeMembers)
                     return (
-                      <p className="mt-2 text-[10px] font-semibold text-ink-500">
+                      <p className="mt-2 text-xs font-semibold text-ink-500">
                         {t('gov.turnout', {
                           votes: progress.votes,
                           members: progress.activeMembers,
@@ -212,26 +221,25 @@ function PollsTab() {
                           <>
                             <span
                               className={`absolute inset-y-0 left-0 ${
-                                isMine ? 'bg-gradient-to-r from-brand-300/70 to-brand-100/40' : 'bg-ink-100/80'
+                                isMine ? 'bg-brand-200/70 dark:bg-brand-500/30' : 'bg-ink-100/80'
                               }`}
                               style={{ width: `${pct}%` }}
                             />
-                            <span className="hud-segments pointer-events-none absolute inset-0 opacity-[0.12]" />
                           </>
                         ) : null}
-                        <span className="relative flex items-center gap-1.5 text-xs font-bold text-ink-800">
+                        <span className="relative flex items-center gap-1.5 text-sm font-semibold text-ink-800">
                           {isMine ? <Check className="h-3.5 w-3.5 text-brand-600" /> : null}
                           {option}
                         </span>
                         {showBars ? (
-                          <span className="relative text-[11px] font-extrabold tabular-nums text-ink-500">{pct}%</span>
+                          <span className="relative text-xs font-extrabold tabular-nums text-ink-500">{pct}%</span>
                         ) : null}
                       </button>
                     )
                   })}
                 </div>
 
-                <div className="mt-2.5 flex items-center justify-between text-[10px] text-ink-400">
+                <div className="mt-2.5 flex items-center justify-between text-xs text-ink-400">
                   <span>
                     {myVote
                       ? t('arena.votedHint')
@@ -388,6 +396,83 @@ function GamesTab() {
   const [accepting, setAccepting] = useState<MessChallenge | null>(null)
   const [acceptTeam, setAcceptTeam] = useState<string[]>([])
   const [challengeRoom, setChallengeRoom] = useState<GameRoom | null>(null)
+  const [leaving, setLeaving] = useState<GameRoom | null>(null)
+  const [setupGame, setSetupGame] = useState<LobbyGame | null>(null)
+  const [lobbyId, setLobbyId] = useState<string | null>(null)
+  const [joinCode, setJoinCode] = useState('')
+  const [params, setParams] = useSearchParams()
+  const autoOpened = useRef(new Set<string>())
+
+  const openRoomFromLobby = useCallback((id: string) => {
+    setLobbyId(null)
+    setSetupGame(null)
+    setRoomId(id)
+  }, [])
+  const closeLobby = useCallback(() => setLobbyId(null), [])
+
+  // `#/arena?join=CODE` (a shared link) takes a seat; `?lobby=ID` (from the
+  // bell) opens that lobby.
+  const joinParam = params.get('join')
+  const lobbyParam = params.get('lobby')
+  useEffect(() => {
+    if (!joinParam && !lobbyParam) return
+    const next = new URLSearchParams(params)
+    next.delete('join')
+    next.delete('lobby')
+    setParams(next, { replace: true })
+    if (lobbyParam) {
+      setLobbyId(lobbyParam)
+      return
+    }
+    void run(async () => {
+      const lobby = await backend.joinLobby({ code: joinParam ?? '' })
+      setLobbyId(lobby.id)
+    })
+    // Only when the link changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [joinParam, lobbyParam])
+
+  // When a host starts a lobby you sat in, the board opens for you too.
+  const lobbyList = ws?.lobbies
+  const myId = user?.id
+  useEffect(() => {
+    if (!lobbyList || !myId) return
+    const started = lobbyList.find(
+      (lobby) =>
+        lobby.status === 'started' &&
+        lobby.room_id &&
+        lobby.players.includes(myId) &&
+        lobby.host_id !== myId &&
+        Date.now() - new Date(lobby.updated_at).getTime() < 2 * 60 * 1000 &&
+        !autoOpened.current.has(lobby.id),
+    )
+    if (!started?.room_id) return
+    autoOpened.current.add(started.id)
+    openRoomFromLobby(started.room_id)
+  }, [lobbyList, myId, openRoomFromLobby])
+  const [showOthers, setShowOthers] = useState(false)
+  // The clock the room groups read; ticks once a minute.
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  // Close boards that went quiet (migration 017). Before 017 the list just
+  // hides them; nothing is deleted.
+  useEffect(() => {
+    let cancelled = false
+    void backend
+      .tidyGames()
+      .then((closed) => {
+        if (!cancelled && closed) void refresh()
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [backend, refresh])
 
   const loadChallenges = useCallback(async () => {
     try {
@@ -449,6 +534,15 @@ function GamesTab() {
   // Dice Duel is pass-and-play with no room to reopen; the rest keep a room.
   const rooms = ws.games.filter((game) => game.game_type !== 'dice')
   const activeRoom = rooms.find((room) => room.id === roomId) ?? null
+  const groups = groupRooms(rooms, user.id, now)
+  const activeLobby = (ws.lobbies ?? []).find((lobby) => lobby.id === lobbyId) ?? null
+  // Lobbies you sit in, are invited to, or may join (open to the mess).
+  const lobbyRows = (ws.lobbies ?? []).filter((lobby) => {
+    if (lobby.status !== 'open' || new Date(lobby.expires_at).getTime() <= now) return false
+    if (lobby.players.includes(user.id)) return true
+    const invited = ws.invites.some((invite) => invite.lobby_id === lobby.id && invite.to_user === user.id && invite.status === 'pending')
+    return invited || (lobby.visibility === 'mess' && lobby.players.length < lobby.max_players)
+  })
   const activeMembers = ws.members.filter((member) => member.status === 'active')
 
   const roomTitle = (type: GameType) => {
@@ -465,12 +559,20 @@ function GamesTab() {
   }
 
   const openCricket = () => {
+    if (ws.lobbies !== null) {
+      setSetupGame('hand_cricket')
+      return
+    }
     setCricketSeats([user.id])
     setMigrationNeeded(false)
     setCricketOpen(true)
   }
 
   const openLudo = () => {
+    if (ws.lobbies !== null) {
+      setSetupGame('ludo')
+      return
+    }
     setLudoSeats([user.id])
     setLudoMode('duo')
     setMigrationNeeded(false)
@@ -525,6 +627,10 @@ function GamesTab() {
   }
 
   const openChess = () => {
+    if (ws.lobbies !== null) {
+      setSetupGame('chess')
+      return
+    }
     setChessSeats([user.id])
     setChessOpen(true)
   }
@@ -544,6 +650,10 @@ function GamesTab() {
     }, t('chess.opened'))
 
   const openThief = () => {
+    if (ws.lobbies !== null) {
+      setSetupGame('thief')
+      return
+    }
     setThiefSeats([user.id])
     setMigrationNeeded(false)
     setThiefOpen(true)
@@ -665,6 +775,96 @@ function GamesTab() {
       .join(', ')
   }
 
+  const myGameRole = ws.members.find((member) => member.user_id === user.id)?.role ?? 'member'
+  const canManageGames = myGameRole === 'admin' || myGameRole === 'manager'
+  const nameOfId = (id: string | null | undefined) => (id ? memberName(ws.members.find((member) => member.user_id === id)) : '')
+
+  const closedLine = (room: GameRoom): string | null => {
+    const reason = roomClosedReason(room, now)
+    if (reason === 'resigned') return t('arena.closedResigned', { name: nameOfId(room.winner_user_id) || t('arena.bot') })
+    if (reason === 'expired') return t('arena.closedExpired')
+    if (reason === 'abandoned') return t('arena.closedAbandoned')
+    if (reason === 'left') return t('arena.closedLeft')
+    if (reason === 'closed') return t('arena.closedByHost')
+    return null
+  }
+
+  const statusLine = (room: GameRoom): string => {
+    const closed = closedLine(room)
+    if (closed) return closed
+    if (room.status === 'finished') {
+      return room.winner_user_id ? t('arena.resultWon', { name: nameOfId(room.winner_user_id) }) : t('arena.resultOver')
+    }
+    return roomStarted(room) ? t('arena.lastMove', { when: timeAgo(room.updated_at) }) : t('arena.notStarted', { when: timeAgo(room.created_at) })
+  }
+
+  // Seated players may leave; the opener or a manager may close any live board.
+  // A Mess Thief game ends only through its host.
+  const canLeave = (room: GameRoom) => {
+    if (room.status === 'finished' || roomClosedReason(room, now)) return false
+    const seated = roomPlayers(room).includes(user.id)
+    if (room.game_type === 'thief') return room.created_by === user.id
+    return seated || room.created_by === user.id || canManageGames
+  }
+
+  const leaveText = (room: GameRoom): string => {
+    if (!roomPlayers(room).includes(user.id)) return t('arena.closeOther')
+    if (room.game_type === 'ludo') return t('arena.leaveLudo')
+    if (room.game_type === 'thief') return t('arena.leaveThief')
+    if (!roomStarted(room)) return t('arena.leaveUnstarted')
+    const other = roomPlayers(room).find((id) => id !== user.id)
+    return t('arena.leaveResign', { name: other ? nameOfId(other) : t('arena.bot') })
+  }
+
+  const roomRow = (room: GameRoom, kind: 'mine' | 'others' | 'recent') => {
+    const roster = roomRoster(room)
+    const closed = kind === 'recent' || room.status === 'finished'
+    return (
+      <div key={room.id} className="flex items-center gap-2 p-2.5 sm:p-3">
+        <button
+          type="button"
+          onClick={() => setRoomId(room.id)}
+          className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1 text-left transition hover:bg-brand-50/40 dark:hover:bg-ink-800/60"
+        >
+          <span
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+              closed ? 'bg-ink-100 text-ink-500 dark:bg-ink-800 dark:text-ink-300' : room.game_type === 'chess' ? 'bg-brand-600 text-white' : 'bg-flame-500 text-white'
+            }`}
+          >
+            {room.game_type === 'chess' ? (
+              <Swords className="h-4 w-4" aria-hidden="true" />
+            ) : room.game_type === 'ludo' ? (
+              <Dices className="h-4 w-4" aria-hidden="true" />
+            ) : room.game_type === 'hand_cricket' ? (
+              <Target className="h-4 w-4" aria-hidden="true" />
+            ) : room.game_type === 'thief' ? (
+              <Users className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Crown className="h-4 w-4" aria-hidden="true" />
+            )}
+          </span>
+          <span className="min-w-0">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-sm font-bold text-ink-900">{roomTitle(room.game_type)}</span>
+              <span className="shrink-0 font-mono text-xs text-ink-400">{room.code}</span>
+              {room.points_awarded ? <Pill tone="gold">{t('arena.scored')}</Pill> : null}
+            </span>
+            {roster ? <span className="block truncate text-xs font-semibold text-ink-500">{t('arena.withPlayers', { names: roster })}</span> : null}
+            <span className="block truncate text-xs text-ink-500">{statusLine(room)}</span>
+          </span>
+        </button>
+        {kind !== 'recent' && canLeave(room) ? (
+          <Button size="sm" variant="ghost" onClick={() => setLeaving(room)} aria-label={`${roomPlayers(room).includes(user.id) ? t('arena.leave') : t('arena.closeBoard')} · ${roomTitle(room.game_type)} ${room.code}`}>
+            {roomPlayers(room).includes(user.id) ? t('arena.leave') : t('arena.closeBoard')}
+          </Button>
+        ) : null}
+        <Button size="sm" variant={closed || kind === 'others' ? 'secondary' : 'primary'} onClick={() => setRoomId(room.id)} tabIndex={-1} aria-hidden="true" className="max-sm:hidden">
+          {closed ? t('arena.view') : kind === 'others' ? t('arena.watch') : t('arena.playNow')}
+        </Button>
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-2.5 rounded-xl bg-ink-50 px-3.5 py-3 text-sm text-ink-600 dark:bg-ink-800/60 dark:text-ink-200">
@@ -756,12 +956,12 @@ function GamesTab() {
         </div>
       </div>
 
-      <div className="card flex flex-col gap-2.5 border-amber-200 bg-gradient-to-r from-amber-50 to-white p-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <div className="card flex flex-col gap-2.5 p-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div>
-          <p className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
+          <p className="flex items-center gap-1.5 text-sm font-extrabold text-ink-900">
             <Crown className="h-3.5 w-3.5" /> {t('arena.challengeTitle')}
           </p>
-          <p className="mt-0.5 text-[11px] text-amber-700">{t('arena.challengeBody')}</p>
+          <p className="mt-0.5 text-sm text-ink-500">{t('arena.challengeBody')}</p>
         </div>
         <Button size="sm" variant="gold" onClick={openChallenge} className="sm:w-auto w-full">
           <Sparkles className="h-3.5 w-3.5" /> {t('arena.unlockChallenge')}
@@ -773,12 +973,12 @@ function GamesTab() {
         {challengesBlocked ? (
           <p
             role="alert"
-            className="rounded-xl bg-rose-50 px-3 py-2.5 text-[11px] font-semibold text-rose-600 dark:bg-rose-900/20 dark:text-rose-200"
+            className="rounded-xl bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-600 dark:bg-rose-900/20 dark:text-rose-200"
           >
             {t('arena.needMigration12')}
           </p>
         ) : challenges === null ? (
-          <p className="rounded-xl bg-ink-50 px-3 py-2.5 text-[11px] text-ink-500">{t('app.loading')}</p>
+          <p className="rounded-xl bg-ink-50 px-3 py-2.5 text-xs text-ink-500">{t('app.loading')}</p>
         ) : challenges.length === 0 ? (
           <div className="card p-5">
             <EmptyState
@@ -800,11 +1000,11 @@ function GamesTab() {
                         {challenge.challenger_mess_name}{' '}
                         <span className="text-ink-300">vs</span> {challenge.opponent_mess_name}
                       </p>
-                      <p className="mt-0.5 text-[11px] text-ink-500">
+                      <p className="mt-0.5 text-xs text-ink-500">
                         <span className="font-bold text-ink-600">{t('arena.challenger')}:</span>{' '}
                         {teamNames(challenge.challenger_team)}
                       </p>
-                      <p className="text-[11px] text-ink-500">
+                      <p className="text-xs text-ink-500">
                         <span className="font-bold text-ink-600">{t('arena.rival')}:</span>{' '}
                         {teamNames(challenge.opponent_team)}
                       </p>
@@ -829,7 +1029,7 @@ function GamesTab() {
                               ? t('arena.scored')
                               : t('arena.declined')}
                       </Pill>
-                      <span className="font-mono text-[10px] text-ink-400">{challenge.code}</span>
+                      <span className="font-mono text-xs text-ink-400">{challenge.code}</span>
                     </div>
                   </div>
 
@@ -856,7 +1056,7 @@ function GamesTab() {
                       </>
                     ) : null}
                     {challenge.status === 'open' && iAmChallenger ? (
-                      <span className="text-[10px] font-semibold text-ink-400">{t('arena.challengeWaiting')}</span>
+                      <span className="text-xs font-semibold text-ink-400">{t('arena.challengeWaiting')}</span>
                     ) : null}
                   </div>
                 </div>
@@ -866,76 +1066,186 @@ function GamesTab() {
         )}
       </div>
 
+      {ws.lobbies !== null ? (
+        <div>
+          <SectionHeading title={t('lobby.sectionTitle')} hint={t('lobby.sectionHint')} />
+          <div className="hud-panel divide-y divide-ink-100 dark:divide-ink-700">
+            {lobbyRows.map((lobby) => {
+              const mine = lobby.players.includes(user.id)
+              const invited = ws.invites.some((invite) => invite.lobby_id === lobby.id && invite.to_user === user.id && invite.status === 'pending')
+              return (
+                <div key={lobby.id} className="flex items-center gap-2 p-2.5 sm:p-3">
+                  <button
+                    type="button"
+                    onClick={() => setLobbyId(lobby.id)}
+                    className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1 text-left"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-100 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200">
+                      <Users className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate text-sm font-bold text-ink-900">{t(LOBBY_TITLE[lobby.game_type])}</span>
+                        {invited ? <Pill tone="gold">{t('lobby.invitedTag')}</Pill> : null}
+                      </span>
+                      <span className="block truncate text-xs text-ink-500">
+                        {t('lobby.rowLine', {
+                          name: memberName(ws.members.find((member) => member.user_id === lobby.host_id)),
+                          taken: localDigits(lobby.players.length),
+                          total: localDigits(lobby.max_players),
+                        })}
+                      </span>
+                    </span>
+                  </button>
+                  <Button size="sm" variant={mine ? 'secondary' : 'primary'} onClick={() => setLobbyId(lobby.id)}>
+                    {mine ? t('lobby.openLobby') : t('lobby.join')}
+                  </Button>
+                </div>
+              )
+            })}
+            <form
+              className="flex items-center gap-2 p-2.5 sm:p-3"
+              onSubmit={async (event) => {
+                event.preventDefault()
+                const code = joinCode.trim()
+                if (!code) return
+                await run(async () => {
+                  const lobby = await backend.joinLobby({ code })
+                  setJoinCode('')
+                  setLobbyId(lobby.id)
+                })
+              }}
+            >
+              <label htmlFor="lobby-code" className="sr-only">
+                {t('lobby.code')}
+              </label>
+              <input
+                id="lobby-code"
+                value={joinCode}
+                onChange={(event) => setJoinCode(event.target.value.toUpperCase().slice(0, 6))}
+                placeholder={t('lobby.codePlaceholder')}
+                autoCapitalize="characters"
+                autoComplete="off"
+                className="field min-w-0 flex-1 font-mono uppercase tracking-widest"
+              />
+              <Button type="submit" size="sm" variant="secondary" disabled={busy || joinCode.trim().length < 6}>
+                {t('lobby.joinByCode')}
+              </Button>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
       <div>
         <SectionHeading
-          title={t('arena.openRooms')}
-          hint={t('arena.openRoomsHint')}
+          title={t('arena.yourGames')}
+          hint={t('arena.yourGamesHint')}
           action={
             <button onClick={() => refresh()} className="-mr-2 inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs font-bold text-brand-700 hover:text-brand-800 sm:min-h-0 sm:py-1">
               <RefreshCw className="h-3 w-3" aria-hidden="true" /> {t('arena.syncRooms')}
             </button>
           }
         />
-        <div className="hud-panel divide-y divide-ink-100">
-          {rooms.length === 0 ? (
+        <div className="hud-panel divide-y divide-ink-100 dark:divide-ink-700">
+          {groups.mine.length === 0 ? (
             <div className="p-4">
-              <EmptyState icon={<Swords className="h-4 w-4" />} title={t('arena.noBoards')} body={t('arena.noBoardsBody')} />
+              <EmptyState icon={<Swords className="h-4 w-4" />} title={t('arena.noYourGames')} body={t('arena.noYourGamesBody')} />
             </div>
           ) : (
-            rooms.map((room) => (
-              <button
-                key={room.id}
-                onClick={() => setRoomId(room.id)}
-                className="flex w-full items-center justify-between gap-3 p-3.5 text-left transition hover:bg-brand-50/40"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                      room.game_type === 'chess'
-                        ? 'bg-gradient-to-br from-brand-500 to-brand-700 text-white'
-                        : 'bg-gradient-to-br from-amber-400 to-flame-500 text-white'
-                    }`}
-                  >
-                    {room.game_type === 'chess' ? (
-                      <Swords className="h-4 w-4" />
-                    ) : room.game_type === 'ludo' ? (
-                      <Dices className="h-4 w-4" />
-                    ) : room.game_type === 'hand_cricket' ? (
-                      <Target className="h-4 w-4" />
-                    ) : room.game_type === 'thief' ? (
-                      <Users className="h-4 w-4" />
-                    ) : (
-                      <Crown className="h-4 w-4" />
-                    )}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-ink-900">
-                      {roomTitle(room.game_type)}{' '}
-                      <span className="font-mono text-[10px] text-ink-400">{room.code}</span>
-                    </p>
-                    <p className="text-[10px] text-ink-400">
-                      {t('arena.updated', { status: room.status, when: timeAgo(room.updated_at) })}
-                    </p>
-                    {roomRoster(room) ? (
-                      <p className="mt-0.5 truncate text-[10px] font-semibold text-ink-400">
-                        {t('arena.withPlayers', { names: roomRoster(room) })}
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {room.points_awarded ? (
-                    <Pill tone="gold">{t('arena.scored')}</Pill>
-                  ) : (
-                    <Pill tone="brand">{t('arena.open')}</Pill>
-                  )}
-                  <span className="text-[11px] font-bold text-brand-700">{t('arena.play')}</span>
-                </div>
-              </button>
-            ))
+            groups.mine.map((room) => roomRow(room, 'mine'))
           )}
         </div>
       </div>
+
+      {groups.others.length ? (
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowOthers((value) => !value)}
+            aria-expanded={showOthers}
+            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-1 text-left"
+          >
+            <span>
+              <span className="block text-[15px] font-bold text-ink-900">{t('arena.mateGames', { count: localDigits(groups.others.length) })}</span>
+              <span className="block text-xs text-ink-500">{t('arena.mateGamesHint')}</span>
+            </span>
+            <span className="shrink-0 text-xs font-bold text-brand-700">{showOthers ? t('arena.hide') : t('arena.show')}</span>
+          </button>
+          {showOthers ? (
+            <div className="hud-panel mt-2 divide-y divide-ink-100 dark:divide-ink-700">{groups.others.map((room) => roomRow(room, 'others'))}</div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {groups.recent.length ? (
+        <div>
+          <SectionHeading title={t('arena.recentResults')} hint={t('arena.recentHint')} />
+          <div className="hud-panel divide-y divide-ink-100 dark:divide-ink-700">{groups.recent.map((room) => roomRow(room, 'recent'))}</div>
+        </div>
+      ) : null}
+
+      <Modal
+        open={Boolean(setupGame)}
+        onClose={() => setSetupGame(null)}
+        title={setupGame ? t(LOBBY_TITLE[setupGame]) : ''}
+        subtitle={t('lobby.setupSub')}
+      >
+        {setupGame ? (
+          <LobbySetup
+            game={setupGame}
+            onOpened={(lobby) => {
+              setSetupGame(null)
+              setLobbyId(lobby.id)
+            }}
+            onRoom={openRoomFromLobby}
+          />
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={Boolean(activeLobby)}
+        onClose={closeLobby}
+        title={activeLobby ? t(LOBBY_TITLE[activeLobby.game_type]) : ''}
+        subtitle={activeLobby ? t('lobby.subtitle') : undefined}
+      >
+        {activeLobby ? <LobbyPanel lobby={activeLobby} onRoom={openRoomFromLobby} onClosed={closeLobby} /> : null}
+      </Modal>
+
+      <Modal
+        open={Boolean(leaving)}
+        onClose={() => setLeaving(null)}
+        title={leaving && roomPlayers(leaving).includes(user.id) ? t('arena.leaveTitle') : t('arena.closeTitle')}
+        subtitle={leaving ? `${roomTitle(leaving.game_type)} · ${leaving.code}` : undefined}
+      >
+        {leaving ? (
+          <div className="space-y-4">
+            <p className="text-sm text-ink-700 dark:text-ink-200">{leaveText(leaving)}</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" onClick={() => setLeaving(null)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                variant="danger"
+                loading={busy}
+                onClick={async () => {
+                  const room = leaving
+                  const ok = await run(async () => {
+                    const result = await backend.leaveGame(room.id)
+                    if (result === null) throw new Error(t('arena.leaveNeedsUpdate'))
+                  })
+                  if (ok) {
+                    setLeaving(null)
+                    if (roomId === room.id) setRoomId(null)
+                  }
+                }}
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                {roomPlayers(leaving).includes(user.id) ? t('arena.leave') : t('arena.closeBoard')}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
 
       <Modal
         open={Boolean(activeRoom)}
@@ -946,11 +1256,12 @@ function GamesTab() {
       >
         <Suspense
           fallback={
-            <div className="flex items-center justify-center py-10">
-              <span className="h-6 w-6 animate-spin rounded-full border-2 border-brand-200 border-t-brand-600" />
-            </div>
+            <LogoLoader className="py-10" size="h-10 w-10" />
           }
         >
+          {activeRoom && closedLine(activeRoom) ? (
+            <p className="mb-3 rounded-xl bg-ink-50 px-3 py-2 text-sm font-semibold text-ink-700 dark:bg-ink-800/60 dark:text-ink-200">{closedLine(activeRoom)}</p>
+          ) : null}
           {activeRoom?.game_type === 'ludo' ? (
             <LudoGame room={activeRoom} />
           ) : activeRoom?.game_type === 'hand_cricket' ? (
@@ -971,9 +1282,7 @@ function GamesTab() {
       <Modal open={chessBotOpen} onClose={() => setChessBotOpen(false)} title={t('chessBot.title')} subtitle={t('chessBot.subtitle')} game>
         <Suspense
           fallback={
-            <div className="flex items-center justify-center py-10">
-              <span className="h-6 w-6 animate-spin rounded-full border-2 border-brand-200 border-t-brand-600" />
-            </div>
+            <LogoLoader className="py-10" size="h-10 w-10" />
           }
         >
           {chessBotOpen ? <ChessBotGame /> : null}
@@ -1036,7 +1345,7 @@ function GamesTab() {
         subtitle={t('arena.chooseSeats')}
       >
         <div className="space-y-3">
-          <p className="text-[11px] text-ink-500">{t('arena.ballHint')}</p>
+          <p className="text-xs text-ink-500">{t('arena.ballHint')}</p>
           <div className="space-y-2">
             {activeMembers.map((member) => {
               const picked = cricketSeats.includes(member.user_id)
@@ -1078,7 +1387,7 @@ function GamesTab() {
               <button
                 key={mode}
                 onClick={() => setLudoMode(mode)}
-                className={`min-h-11 rounded-xl border px-3 py-2 text-left text-[11px] font-bold transition ${
+                className={`min-h-11 rounded-xl border px-3 py-2 text-left text-xs font-bold transition ${
                   ludoMode === mode ? 'border-brand-400 bg-brand-50 text-brand-800' : 'border-ink-200 text-ink-500'
                 }`}
               >
@@ -1109,7 +1418,7 @@ function GamesTab() {
               )
             })}
           </div>
-          <p className="text-[10px] text-ink-400">{t('arena.ludoHint')}</p>
+          <p className="text-xs text-ink-400">{t('arena.ludoHint')}</p>
           {migrationNeeded ? (
             <p
               role="alert"
@@ -1158,7 +1467,7 @@ function GamesTab() {
           </div>
           <div>
             <p className="label">{t('arena.yourTeam')}</p>
-            <p className="mb-1.5 text-[10px] leading-relaxed text-ink-400">{t('arena.teamHint')}</p>
+            <p className="mb-1.5 text-xs leading-relaxed text-ink-400">{t('arena.teamHint')}</p>
             <div className="space-y-2">
               {activeMembers.map((member) => {
                 const picked = challengeTeam.includes(member.user_id)
@@ -1216,7 +1525,7 @@ function GamesTab() {
         }
       >
         <div className="space-y-3">
-          <p className="text-[11px] text-ink-500">{t('arena.teamHint')}</p>
+          <p className="text-xs text-ink-500">{t('arena.teamHint')}</p>
           <div className="space-y-2">
             {activeMembers.map((member) => {
               const picked = acceptTeam.includes(member.user_id)
@@ -1250,9 +1559,7 @@ function GamesTab() {
       >
         <Suspense
           fallback={
-            <div className="flex items-center justify-center py-10">
-              <span className="h-6 w-6 animate-spin rounded-full border-2 border-brand-200 border-t-brand-600" />
-            </div>
+            <LogoLoader className="py-10" size="h-10 w-10" />
           }
         >
           {challengeRoom ? <LudoGame room={challengeRoom} /> : null}
@@ -1287,26 +1594,25 @@ function GuildTab() {
   return (
     <div className="space-y-4">
       <div className={`card relative overflow-hidden bg-gradient-to-br ${bannerClass(ws.mess.guild_banner)} p-4 text-white sm:p-5`}>
-        <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-3xl backdrop-blur sm:h-16 sm:w-16 sm:text-4xl">
               {ws.mess.guild_emblem}
             </span>
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-white/60">{t('arena.guildProfile')}</p>
+              <p className="text-xs font-semibold text-white/75">{t('arena.guildProfile')}</p>
               <p className="text-lg font-extrabold leading-tight">{ws.mess.name}</p>
-              <p className="mt-0.5 text-[11px] text-white/70">
+              <p className="mt-0.5 text-xs text-white/70">
                 {t('arena.guildPoints', { points: localDigits(ws.mess.guild_points.toLocaleString()) })} ·{' '}
                 {t('arena.mates', { count: ws.members.filter((m) => m.status === 'active').length })}
               </p>
             </div>
           </div>
-          <div className="text-right">
-            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-white/60">{t('arena.globalRank')}</p>
+          <div className="sm:text-right">
+            <p className="text-xs font-semibold text-white/75">{t('arena.globalRank')}</p>
             <p className="text-3xl font-extrabold">#{rank || '—'}</p>
             {myRow ? (
-              <p className="text-[10px] text-white/60">{t('arena.ofGuilds', { count: ws.leaderboard.length })}</p>
+              <p className="text-xs text-white/60">{t('arena.ofGuilds', { count: ws.leaderboard.length })}</p>
             ) : null}
           </div>
         </div>
@@ -1331,14 +1637,14 @@ function GuildTab() {
                       ws.mess.guild_banner === banner.id ? 'border-brand-500' : 'border-transparent hover:border-brand-200'
                     }`}
                   >
-                    <span className={`flex h-full min-h-14 items-center bg-gradient-to-br ${banner.className} px-3 py-4 text-left text-[10px] font-bold uppercase tracking-wide text-white`}>
+                    <span className={`flex h-full min-h-14 items-center bg-gradient-to-br ${banner.className} px-3 py-4 text-left text-sm font-bold text-white`}>
                       {t(banner.label)}
                     </span>
                   </button>
                 ))}
               </div>
 
-              <p className="mt-4 text-[10px] font-bold uppercase tracking-wide text-ink-400">{t('arena.emblem')}</p>
+              <p className="mt-4 text-sm font-semibold text-ink-600">{t('arena.emblem')}</p>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {guildEmblems.map((emblem) => (
                   <button
@@ -1354,7 +1660,7 @@ function GuildTab() {
               </div>
             </>
           ) : (
-            <p className="rounded-xl bg-ink-50 px-3 py-2.5 text-[11px] leading-relaxed text-ink-500">
+            <p className="rounded-xl bg-ink-50 px-3 py-2.5 text-xs leading-relaxed text-ink-500">
               {t('guild.membersOnly')}
             </p>
           )}
@@ -1366,7 +1672,7 @@ function GuildTab() {
             <Avatar name={ws.profile.full_name} url={ws.profile.avatar_url} frame={ws.profile.avatar_frame} size="lg" />
             <div>
               <p className="text-xs font-extrabold text-ink-900">{ws.profile.full_name}</p>
-              <p className="text-[11px] text-ink-500">
+              <p className="text-xs text-ink-500">
                 {t('arena.xp', { xp: ws.profile.xp_points })} ·{' '}
                 {ws.profile.frame_unlocked_until && new Date(ws.profile.frame_unlocked_until) > new Date()
                   ? t('arena.premiumActive')
@@ -1383,7 +1689,7 @@ function GuildTab() {
                   ws.profile.avatar_frame === frame.id ? 'border-brand-400 bg-brand-50' : 'border-ink-200 hover:border-brand-300'
                 }`}
               >
-                <span className="text-[11px] font-bold text-ink-700">{t(frame.label)}</span>
+                <span className="text-xs font-bold text-ink-700">{t(frame.label)}</span>
                 {frame.premium && !isPro ? (
                   <Pill tone="gold">
                     <Lock className="h-2.5 w-2.5" /> {t('dash.pro')}
@@ -1400,7 +1706,7 @@ function GuildTab() {
               <Crown className="h-3.5 w-3.5" /> {t('arena.upgrade')}
             </Button>
           ) : (
-            <div className="mt-3 flex items-center justify-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-800">
+            <div className="mt-3 flex items-center justify-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
               <Crown className="h-3.5 w-3.5" /> {t('arena.proGuild')}
             </div>
           )}
@@ -1417,11 +1723,11 @@ function GuildTab() {
               <span
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold ${
                   index === 0
-                    ? 'bg-gradient-to-br from-amber-300 to-amber-500 text-amber-950 shadow-[0_8px_16px_-12px_rgba(245,158,11,0.9)]'
+                    ? 'bg-amber-400 text-amber-950'
                     : index === 1
-                      ? 'bg-gradient-to-br from-ink-200 to-ink-300 text-ink-800'
+                      ? 'bg-ink-200 text-ink-800'
                       : index === 2
-                        ? 'bg-gradient-to-br from-orange-300 to-orange-500 text-orange-950'
+                        ? 'bg-orange-300 text-orange-950'
                         : 'bg-ink-100 text-ink-500'
                 }`}
               >
@@ -1432,7 +1738,7 @@ function GuildTab() {
                 <p className="truncate text-xs font-bold text-ink-900">
                   {row.name} {row.is_own ? <span className="text-brand-600">{t('dash.you')}</span> : null}
                 </p>
-                <p className="text-[10px] text-ink-400">{t('arena.leagueRank', { rank: index + 1 })}</p>
+                <p className="text-xs text-ink-400">{t('arena.leagueRank', { rank: index + 1 })}</p>
               </div>
               <div className="flex items-center gap-2">
                 <Users className="h-3.5 w-3.5 text-ink-300" />
@@ -1441,7 +1747,7 @@ function GuildTab() {
             </div>
           ))}
         </div>
-        <p className="mt-2 flex items-center gap-1 text-[10px] text-ink-400">
+        <p className="mt-2 flex items-center gap-1 text-xs text-ink-400">
           <Megaphone className="h-3 w-3" /> {t('arena.climb')}
         </p>
       </div>

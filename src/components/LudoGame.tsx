@@ -222,7 +222,8 @@ export function LudoGame({ room }: { room: GameRoom }) {
   )
 
   // ---- Whose turn, and what can be moved --------------------------------------
-  const finished = ludo.phase === 'finished'
+  // A board closed by the server (left, expired, abandoned) is over too.
+  const finished = ludo.phase === 'finished' || room.status === 'finished'
   const ownerSeat = ludo.seats[ludo.turn]
   const isBotTurn = ownerSeat === null && !finished
   const isMyTurn = Boolean(user && ownerSeat === user.id) && !finished

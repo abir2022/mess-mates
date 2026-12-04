@@ -179,7 +179,7 @@ Keep the upload keystore: every future update must be signed with it.
 
 ### Store listing assets
 
-- App icon: `public/icon-512.png` (ready)
+- App icon: `public/play-icon-512.png` (512×512, square, opaque — the shared-plate mark, 4 Dec 2026)
 - Feature graphic: 1024×500 PNG (still to create)
 - Phone screenshots: at least 2, 16:9 or 9:16, no device frames required
 - Short description (80 chars): “Shared mess accounts: meals, bazar, dues and month-end settlement.”

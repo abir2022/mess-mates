@@ -28,6 +28,9 @@ import { usePwaUpdate } from '../lib/pwa'
 import { LanguageToggle } from './LanguageToggle'
 import { ThemeToggle } from './ThemeToggle'
 import { StandingPlanAutoApply } from './StandingPlan'
+import { LogoMark } from './LogoMark'
+import { InviteBell } from './InviteBell'
+import { usePendingInvites } from '../lib/games/lobby'
 import { Tutorial } from './Tutorial'
 import { CAST_IMG, tourForPath, type TourId } from '../lib/tour'
 
@@ -81,6 +84,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const [sheet, setSheet] = useState<AccountTab | null>(null)
   const [periodOpen, setPeriodOpen] = useState(false)
   const guide = useGuide(ws?.mess.id ?? '')
+  const invitesWaiting = usePendingInvites().length > 0
   const { pathname } = useLocation()
   // A new tab starts at its top; otherwise the dock keeps the last page's scroll.
   useEffect(() => {
@@ -99,7 +103,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       <StandingPlanAutoApply />
       <aside className="app-rail no-print no-scrollbar sticky top-0 hidden h-dvh w-72 shrink-0 flex-col overflow-y-auto border-r border-white/10 px-4 py-5 text-white md:flex">
         <div className="flex items-center gap-3 px-2">
-          <img src="/logo.png" alt="MessGuild" className="h-11 w-11 rounded-xl object-cover ring-1 ring-white/20" />
+          <LogoMark className="h-11 w-11 shrink-0 rounded-[22%] ring-1 ring-white/15" title="" />
           <div>
             <p className="text-base font-extrabold tracking-tight text-white">MessGuild</p>
             <p className="text-xs font-semibold text-brand-200/70">{t('app.tagline')}</p>
@@ -165,6 +169,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
         <div className="mt-auto space-y-3 pt-5">
           <div className="flex justify-end gap-2 [&_button]:border-white/15 [&_button]:bg-white/10 [&_button]:text-white/80">
+            <InviteBell variant="rail" />
             <ThemeToggle />
             <LanguageToggle />
           </div>
@@ -244,7 +249,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             aria-label={t('layout.viewGuild')}
             className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-lg text-left transition active:scale-[0.99]"
           >
-            <img src="/logo.png" alt="MessGuild" className="h-9 w-9 shrink-0 rounded-lg object-cover ring-1 ring-white/20" />
+            <LogoMark className="h-9 w-9 shrink-0 rounded-[22%] ring-1 ring-white/15" title="" />
             <span className="min-w-0 leading-tight">
               <span className="line-clamp-2 break-words text-sm font-extrabold text-white">{ws.mess.name}</span>
               <span className="block truncate text-xs font-semibold text-white/60">
@@ -254,7 +259,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
             </span>
           </button>
           <div className="flex shrink-0 items-center gap-1 [&_button]:border-white/15 [&_button]:bg-white/10 [&_button]:text-white/80">
-            <ThemeToggle />
+            <InviteBell variant="phone" />
+            {/* A waiting invite takes the theme button's place on a narrow phone. */}
+            {invitesWaiting ? null : <ThemeToggle />}
             <LanguageToggle compactOnMobile />
             <button
               type="button"

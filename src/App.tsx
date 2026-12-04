@@ -6,6 +6,7 @@ import { MonetizationProvider } from './components/Monetization'
 import { AppLayout } from './components/Layout'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { AuthScreen, OnboardingScreen, SplashScreen } from './pages/Auth'
+import { LogoLoader } from './components/LogoMark'
 import { Button } from './components/ui'
 import { exitDemoMode } from './lib/backend'
 import { useI18n } from './lib/i18n'
@@ -52,9 +53,7 @@ const DeleteAccountPage = lazy(() =>
 
 function PageFallback() {
   return (
-    <div className="flex items-center justify-center py-16">
-      <span className="h-6 w-6 animate-spin rounded-full border-2 border-brand-200 border-t-brand-600" />
-    </div>
+    <LogoLoader />
   )
 }
 
