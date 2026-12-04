@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Dices, Trophy } from 'lucide-react'
+import { Dices, ShieldCheck, Star, Trophy } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { GameRoomBar } from './GameRoomBar'
 import { Button, Pill } from './ui'
+import { Die } from './game/Die'
 import {
   applyMove,
   boardMap,
   createLudo,
+  LUDO_START_INDEX,
   LUDO_YARD,
   movesFor,
   pickBotMove,
@@ -20,30 +22,27 @@ import { useI18n } from '../lib/i18n'
 import { memberName } from '../lib/ledger'
 import type { GameRoom } from '../lib/types'
 
-const diceFaces = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅']
-
+/** Seat colours: the pawn (via currentColor), the yard, the home lane and its socket. */
 const SEAT_TONE = [
-  {
-    soft: 'bg-rose-100 dark:bg-rose-900/40',
-    solid: 'bg-rose-500',
-    token: 'bg-rose-600 dark:bg-rose-400',
-  },
-  {
-    soft: 'bg-emerald-100 dark:bg-emerald-900/40',
-    solid: 'bg-emerald-500',
-    token: 'bg-emerald-600 dark:bg-emerald-400',
-  },
-  {
-    soft: 'bg-amber-100 dark:bg-amber-900/40',
-    solid: 'bg-amber-500',
-    token: 'bg-amber-500 dark:bg-amber-300',
-  },
-  {
-    soft: 'bg-sky-100 dark:bg-sky-900/40',
-    solid: 'bg-sky-500',
-    token: 'bg-sky-600 dark:bg-sky-400',
-  },
+  { pawn: 'text-rose-500', solid: 'bg-rose-500', soft: 'bg-rose-200 dark:bg-rose-900/60', fill: 'fill-rose-500', dot: 'bg-rose-500' },
+  { pawn: 'text-emerald-500', solid: 'bg-emerald-500', soft: 'bg-emerald-200 dark:bg-emerald-900/60', fill: 'fill-emerald-500', dot: 'bg-emerald-500' },
+  { pawn: 'text-amber-400', solid: 'bg-amber-400', soft: 'bg-amber-200 dark:bg-amber-900/60', fill: 'fill-amber-400', dot: 'bg-amber-400' },
+  { pawn: 'text-sky-500', solid: 'bg-sky-500', soft: 'bg-sky-200 dark:bg-sky-900/60', fill: 'fill-sky-500', dot: 'bg-sky-500' },
 ]
+
+/** Top-left cell of each seat's 6×6 yard. */
+const YARD_ORIGIN: [number, number][] = [
+  [0, 0],
+  [0, 9],
+  [9, 9],
+  [9, 0],
+]
+
+/** Start squares, by track index, coloured for the seat that enters there. */
+const START_SEAT = new Map(LUDO_START_INDEX.map((index, seat) => [index, seat]))
+
+const CELL = 100 / 15
+const pct = (cells: number) => `${cells * CELL}%`
 
 function readState(room: GameRoom): LudoState {
   const raw = room.state as unknown as Partial<LudoState> | null
@@ -60,14 +59,6 @@ function readState(room: GameRoom): LudoState {
   return createLudo([])
 }
 
-/** Which 6×6 corner block a cell belongs to, or -1 outside the yards. */
-function yardSeat(row: number, col: number): number {
-  if (row <= 5 && col <= 5) return 0
-  if (row <= 5 && col >= 9) return 1
-  if (row >= 9 && col >= 9) return 2
-  if (row >= 9 && col <= 5) return 3
-  return -1
-}
 
 export function LudoGame({ room }: { room: GameRoom }) {
   const { ws, user, backend, busy, refresh } = useApp()
@@ -246,77 +237,118 @@ export function LudoGame({ room }: { room: GameRoom }) {
         }
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[0, 1, 2, 3].map((seat) => (
-            <span
-              key={seat}
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold ${
-                ludo.turn === seat && !finished
-                  ? 'bg-ink-900 text-white dark:bg-white dark:text-ink-900'
-                  : 'bg-ink-100 text-ink-600 dark:bg-ink-800 dark:text-ink-200'
-              }`}
-            >
-              <span className={`h-2 w-2 rounded-full ${SEAT_TONE[seat].solid}`} />
-              {t('arena.seatN', { n: seat + 1 })} · {nameOf(seat)}
-              {ludo.seats[seat] === user.id ? ` · ${t('dash.you')}` : ''}
+      <div className="grid grid-cols-2 gap-1.5">
+        {[0, 1, 2, 3].map((seat) => (
+          <span
+            key={seat}
+            className={`flex min-h-10 min-w-0 items-center gap-2 rounded-xl px-2.5 py-1.5 text-sm font-bold transition ${
+              ludo.turn === seat && !finished
+                ? 'bg-ink-900 text-white shadow-lift dark:bg-white dark:text-ink-900'
+                : 'bg-ink-50 text-ink-600 dark:bg-ink-800/60 dark:text-ink-200'
+            }`}
+          >
+            <span className={`ludo-pawn relative h-4 w-4 shrink-0 ${SEAT_TONE[seat].pawn}`} aria-hidden="true" />
+            <span className="truncate">
+              {nameOf(seat)}
+              {ludo.seats[seat] === user.id ? ` ${t('dash.you')}` : ''}
             </span>
-          ))}
-        </div>
+          </span>
+        ))}
       </div>
 
-      <div className="mx-auto w-full max-w-[22rem]">
-        <div
-          className="grid gap-px overflow-hidden rounded-xl border border-ink-200 bg-ink-200 p-px dark:border-ink-700 dark:bg-ink-700"
-          style={{ gridTemplateColumns: 'repeat(15, minmax(0, 1fr))' }}
-          role="grid"
-          aria-label={t('arena.ludoTitle')}
+      <div className="ludo-board relative mx-auto aspect-square w-full max-w-[26rem] overflow-hidden rounded-xl">
+        {/* Yards: a coloured corner with a white nest and four sockets. */}
+        {YARD_ORIGIN.map(([row, col], seat) => (
+          <div
+            key={`yard-${seat}`}
+            className={`absolute ${SEAT_TONE[seat].solid}`}
+            style={{ top: pct(row), left: pct(col), width: pct(6), height: pct(6) }}
+            aria-hidden="true"
+          >
+            <div className="absolute rounded-[18%] bg-white/95 shadow-inner dark:bg-ink-900/80" style={{ inset: '12%' }} />
+          </div>
+        ))}
+        {[0, 1, 2, 3].flatMap((seat) =>
+          LUDO_YARD[seat].map(([row, col], slot) => (
+            <span
+              key={`socket-${seat}-${slot}`}
+              aria-hidden="true"
+              className={`absolute rounded-full ${SEAT_TONE[seat].soft}`}
+              style={{ top: pct(row - 0.2), left: pct(col - 0.2), width: pct(1.4), height: pct(1.4) }}
+            />
+          )),
+        )}
+
+        {/* Track, safe stars and home lanes. */}
+        {[...cellMap.entries()].map(([key, cell]) => {
+          if (cell.kind === 'home') return null
+          const [row, col] = key.split(',').map(Number)
+          const startSeat = cell.index !== undefined ? START_SEAT.get(cell.index) : undefined
+          const tone =
+            cell.kind === 'homeColumn'
+              ? SEAT_TONE[cell.seat ?? 0].solid
+              : startSeat !== undefined
+                ? SEAT_TONE[startSeat].solid
+                : 'bg-white dark:bg-ink-800'
+          return (
+            <span
+              key={key}
+              aria-hidden="true"
+              className={`ludo-cell absolute flex items-center justify-center ${tone}`}
+              style={{ top: pct(row), left: pct(col), width: pct(1), height: pct(1) }}
+            >
+              {cell.kind === 'safe' ? (
+                <Star
+                  className={`h-[62%] w-[62%] ${startSeat !== undefined ? 'fill-white/90 text-white' : 'fill-ink-200 text-ink-300 dark:fill-ink-600 dark:text-ink-500'}`}
+                />
+              ) : null}
+            </span>
+          )
+        })}
+
+        {/* Home: four triangles meeting in the middle, each facing its lane. */}
+        <svg
+          viewBox="0 0 3 3"
+          className="absolute"
+          style={{ top: pct(6), left: pct(6), width: pct(3), height: pct(3) }}
+          aria-hidden="true"
         >
-          {Array.from({ length: 225 }, (_, index) => {
-            const row = Math.floor(index / 15)
-            const col = index % 15
-            const key = `${row},${col}`
-            const cell = cellMap.get(key)
-            const yard = yardSeat(row, col)
-            const here = tokensAt.get(key) ?? []
+          <polygon points="0,0 0,3 1.5,1.5" className={SEAT_TONE[0].fill} />
+          <polygon points="0,0 3,0 1.5,1.5" className={SEAT_TONE[1].fill} />
+          <polygon points="3,0 3,3 1.5,1.5" className={SEAT_TONE[2].fill} />
+          <polygon points="0,3 3,3 1.5,1.5" className={SEAT_TONE[3].fill} />
+        </svg>
 
-            let tone = 'bg-white dark:bg-ink-900'
-            if (yard >= 0) tone = SEAT_TONE[yard].soft
-            else if (cell?.kind === 'safe') tone = 'bg-brand-100 dark:bg-brand-900/50'
-            else if (cell?.kind === 'track') tone = 'bg-white dark:bg-ink-800'
-            else if (cell?.kind === 'homeColumn') tone = SEAT_TONE[cell.seat ?? 0].soft
-            else if (cell?.kind === 'home') tone = SEAT_TONE[cell.seat ?? 0].solid
-            else if (row >= 6 && row <= 8 && col >= 6 && col <= 8) tone = 'bg-brand-50 dark:bg-brand-900/30'
-
-            const first = here.find((token) => movableIds.has(token.id))
-            return (
+        {/* Pawns slide between squares; the ones you can move bob and take taps. */}
+        {[...tokensAt.entries()].flatMap(([key, here]) => {
+          const [row, col] = key.split(',').map(Number)
+          return here.map((token, stack) => {
+            const offset = here.length > 1 ? (stack - (here.length - 1) / 2) * 0.28 : 0
+            const canMove = movableIds.has(token.id) && isMyTurn && !isBotTurn
+            const style = {
+              top: pct(row + 0.5 + offset * 0.4),
+              left: pct(col + 0.5 + offset),
+              width: pct(here.length > 1 ? 0.7 : 0.8),
+              height: pct(here.length > 1 ? 0.7 : 0.8),
+              transform: 'translate(-50%, -50%)',
+              zIndex: canMove ? 20 : 10 + stack,
+            }
+            const className = `ludo-pawn absolute ${SEAT_TONE[token.seat].pawn} ${canMove ? 'ludo-pawn-ready' : ''}`
+            return canMove ? (
               <button
-                key={key}
-                onClick={() => (first ? void play(first.id) : undefined)}
-                aria-label={here.length ? `${row}-${col} · ${here.length}` : `${row}-${col}`}
-                className={`relative flex aspect-square items-center justify-center ${tone}`}
-              >
-                {here.length ? (
-                  <span className="flex flex-wrap items-center justify-center gap-px">
-                    {here.slice(0, 2).map((token) => (
-                      <span
-                        key={token.id}
-                        className={`block h-2 w-2 rounded-full ${SEAT_TONE[token.seat].token} ${
-                          movableIds.has(token.id) ? 'ring-1 ring-ink-900 dark:ring-white' : ''
-                        }`}
-                      />
-                    ))}
-                    {here.length > 2 ? (
-                      <span className="text-[7px] font-extrabold leading-none text-ink-600 dark:text-ink-200">
-                        +{here.length - 2}
-                      </span>
-                    ) : null}
-                  </span>
-                ) : null}
-              </button>
+                key={token.id}
+                type="button"
+                onClick={() => void play(token.id)}
+                disabled={busy || sending}
+                className={`${className} before:absolute before:-inset-2.5 before:content-[''] focus-visible:outline-offset-4`}
+                style={style}
+                aria-label={t('arena.moveToken', { n: Number(token.id.slice(3)) + 1 })}
+              />
+            ) : (
+              <span key={token.id} className={className} style={style} aria-hidden="true" />
             )
-          })}
-        </div>
+          })
+        })}
       </div>
 
       {finished ? (
@@ -327,7 +359,7 @@ export function LudoGame({ room }: { room: GameRoom }) {
           <p className="text-sm font-extrabold text-ink-900 dark:text-ink-100">
             {winnerSeat === null ? t('arena.cricketDraw') : t('arena.cricketWon', { name: nameOf(winnerSeat) })}
           </p>
-          <p className="mt-1 text-[11px] text-ink-500 dark:text-ink-300">
+          <p className="mt-1 text-xs text-ink-500 dark:text-ink-300">
             {winnerId === user.id
               ? t('arena.youWin')
               : winnerId
@@ -337,67 +369,75 @@ export function LudoGame({ room }: { room: GameRoom }) {
         </div>
       ) : (
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-ink-50 px-3 py-2 dark:bg-ink-800/60">
-            <div className="flex items-center gap-2">
-              <span className="text-2xl leading-none">{ludo.dice ? diceFaces[ludo.dice - 1] : '🎲'}</span>
-              <div>
-                <p className="text-[11px] font-extrabold text-ink-800 dark:text-ink-100">
-                  {ludo.dice ? t('arena.dieValue', { value: ludo.dice }) : t('arena.roll')}
+          <div className="game-felt flex items-center justify-between gap-3 rounded-2xl px-4 py-3">
+            <div className="flex min-w-0 items-center gap-4">
+              <Die
+                value={ludo.dice}
+                rollKey={ludo.rolls.length}
+                rolling={sending && ludo.dice === null}
+                size={52}
+                label={ludo.dice ? t('arena.dieValue', { value: ludo.dice }) : t('arena.roll')}
+              />
+              <div className="min-w-0">
+                <p className="text-base font-extrabold">
+                  {ludo.dice ? t('arena.dieValue', { value: ludo.dice }) : isMyTurn ? t('arena.yourTurn') : t('arena.waitingTurn', { name: nameOf(ludo.turn) })}
                 </p>
                 {ludo.dice ? (
-                  <p className="text-[10px] text-ink-400">
-                    {localDie ? t('arena.localRoll') : t('arena.serverRoll')}
-                  </p>
+                  <p className="text-xs text-white/70">{localDie ? t('arena.localRoll') : t('arena.serverRoll')}</p>
                 ) : null}
               </div>
             </div>
-            {isMyTurn && ludo.dice === null ? (
-              <Button size="sm" onClick={() => void roll()} loading={busy || sending}>
-                <Dices className="h-3.5 w-3.5" /> {t('arena.roll')}
+            {isMyTurn && !isBotTurn && ludo.dice === null ? (
+              <Button variant="gold" onClick={() => void roll()} loading={busy || sending}>
+                <Dices className="h-4 w-4" aria-hidden="true" /> {t('arena.roll')}
               </Button>
             ) : null}
           </div>
 
-          {isMyTurn && ludo.dice !== null ? (
+          {isMyTurn && !isBotTurn && ludo.dice !== null ? (
             movable.length ? (
               <div className="grid grid-cols-2 gap-2">
                 {movable.map((token) => (
                   <Button
                     key={token.id}
-                    size="sm"
                     variant="secondary"
                     onClick={() => void play(token.id)}
                     disabled={busy || sending}
                   >
-                    {t('arena.seatN', { n: token.seat + 1 })} · {Number(token.id.slice(3)) + 1}
+                    <span className={`ludo-pawn relative h-4 w-4 ${SEAT_TONE[token.seat].pawn}`} aria-hidden="true" />
+                    {t('arena.moveToken', { n: Number(token.id.slice(3)) + 1 })}
                   </Button>
                 ))}
               </div>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold text-ink-500 dark:text-ink-300">
+                <p className="text-sm font-semibold text-ink-500 dark:text-ink-300">
                   {t('arena.noMove', { value: ludo.dice })}
                 </p>
-                <Button size="sm" variant="secondary" onClick={() => void pass()} disabled={busy || sending}>
+                <Button variant="secondary" onClick={() => void pass()} disabled={busy || sending}>
                   {t('arena.skip')}
                 </Button>
               </div>
             )
           ) : null}
 
-          <p className="text-[10px] text-ink-400">{t('arena.ludoHint')}</p>
-          <p className="text-[10px] text-ink-400">{t('arena.serverDieHint')}</p>
-          <p className="text-[10px] text-ink-400">{t('arena.serverMoveHint')}</p>
+          <p className="text-sm text-ink-500 dark:text-ink-300">{t('arena.ludoHint')}</p>
+          <p className="flex items-start gap-1.5 text-xs text-ink-400">
+            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {t('arena.serverDieHint')} {t('arena.serverMoveHint')}
+            </span>
+          </p>
         </div>
       )}
 
       {room.points_awarded ? (
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
           {t('arena.pointsClaimed')}
         </p>
       ) : null}
       {error ? (
-        <p className="rounded-lg bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-600 dark:bg-rose-900/20 dark:text-rose-200">
+        <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600 dark:bg-rose-900/20 dark:text-rose-200">
           {error}
         </p>
       ) : null}

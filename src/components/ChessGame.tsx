@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
-import { Flag, RefreshCw, RotateCcw } from 'lucide-react'
+import { FlipVertical2, RefreshCw, RotateCcw } from 'lucide-react'
 import { useApp } from '../context/AppContext'
-import { Pill } from './ui'
+import { Button, Pill } from './ui'
 import type { GameRoom } from '../lib/types'
 import { timeAgo } from '../lib/format'
 import { START_FEN } from '../lib/chess'
@@ -11,19 +11,31 @@ import { useI18n } from '../lib/i18n'
 
 export { START_FEN }
 
+/**
+ * Both sides use the solid glyphs and get their colour from CSS, so a white
+ * piece is an ivory piece with a dark outline instead of a hollow outline that
+ * vanishes on a light square. U+FE0E keeps the pawn from turning into emoji.
+ */
 const glyphs: Record<string, string> = {
-  p: '♟',
-  r: '♜',
-  n: '♞',
-  b: '♝',
-  q: '♛',
-  k: '♚',
-  P: '♙',
-  R: '♖',
-  N: '♘',
-  B: '♗',
-  Q: '♕',
-  K: '♔',
+  p: '\u265F\uFE0E',
+  r: '\u265C\uFE0E',
+  n: '\u265E\uFE0E',
+  b: '\u265D\uFE0E',
+  q: '\u265B\uFE0E',
+  k: '\u265A\uFE0E',
+}
+
+const START_COUNT: Record<string, number> = { p: 8, n: 2, b: 2, r: 2, q: 1 }
+const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 }
+const CAPTURE_ORDER = ['q', 'r', 'b', 'n', 'p']
+
+/** Pieces of `color` no longer on the board, most valuable first. */
+function capturedOf(chess: Chess, color: 'w' | 'b'): string[] {
+  const left: Record<string, number> = { p: 0, n: 0, b: 0, r: 0, q: 0 }
+  for (const row of chess.board()) {
+    for (const piece of row) if (piece && piece.color === color && piece.type in left) left[piece.type] += 1
+  }
+  return CAPTURE_ORDER.flatMap((type) => Array.from({ length: Math.max(0, START_COUNT[type] - left[type]) }, () => type))
 }
 
 export function ChessGame({ room }: { room: GameRoom }) {
@@ -136,6 +148,9 @@ export function ChessGame({ room }: { room: GameRoom }) {
         square,
         piece: chess.get(square),
         dark: (rowIndex + colIndex) % 2 === 1,
+        // Coordinates sit on the left file and bottom rank as the player sees it.
+        rank: col === 0 ? String(8 - rowIndex) : null,
+        file: row === 7 ? 'abcdefgh'[colIndex] : null,
       }
     }),
   )
@@ -151,84 +166,136 @@ export function ChessGame({ room }: { room: GameRoom }) {
           ? t('chess.inCheck', { side })
           : t('chess.toMove', { side })
 
+  const checkedKing = chess.inCheck()
+    ? boardRows.flat().find((cell) => cell.piece?.type === 'k' && cell.piece.color === turn)?.square
+    : undefined
+
+  const lostWhite = capturedOf(chess, 'w')
+  const lostBlack = capturedOf(chess, 'b')
+  const material = (list: string[]) => list.reduce((sum, type) => sum + VALUE[type], 0)
+  // A side's lead is what it has taken minus what it has lost.
+  const whiteLead = material(lostBlack) - material(lostWhite)
+
+  const playerBar = (color: 'w' | 'b') => {
+    const taken = color === 'w' ? lostBlack : lostWhite
+    const lead = color === 'w' ? whiteLead : -whiteLead
+    const active = !finished && turn === color
+    return (
+      <div
+        className={`flex min-h-12 items-center justify-between gap-2 rounded-xl px-3 py-1.5 transition ${
+          active ? 'bg-ink-900 text-white shadow-lift dark:bg-white dark:text-ink-900' : 'bg-ink-50 text-ink-700 dark:bg-ink-800/60 dark:text-ink-200'
+        }`}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <span
+            aria-hidden="true"
+            className={`chess-piece flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-2xl chess-${color === 'w' ? 'light' : 'dark'} chess-piece-${color}`}
+          >
+            {glyphs.k}
+          </span>
+          <span className="text-sm font-extrabold">{color === 'w' ? t('chess.white') : t('chess.black')}</span>
+          {active ? <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-flame-500" aria-hidden="true" /> : null}
+        </span>
+        <span className="flex min-w-0 items-center gap-1">
+          <span className={`chess-piece chess-piece-${color === 'w' ? 'b' : 'w'} truncate text-lg tracking-tighter`} aria-hidden="true">
+            {taken.map((type) => glyphs[type]).join('')}
+          </span>
+          {lead > 0 ? <span className="text-xs font-bold tabular-nums opacity-80">+{lead}</span> : null}
+        </span>
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Pill tone={finished ? 'gold' : 'brand'}>{statusText}</Pill>
-          <span className="rounded bg-ink-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink-500">{room.code}</span>
+          <Pill tone={finished ? 'gold' : chess.inCheck() ? 'danger' : 'brand'}>{statusText}</Pill>
+          <span className="rounded bg-ink-100 px-1.5 py-0.5 font-mono text-xs font-bold text-ink-500">{room.code}</span>
         </div>
         <div className="flex items-center gap-1">
-          <button onClick={() => setFlipped((value) => !value)} className="rounded-lg px-2 py-1 text-[10px] font-bold text-ink-500 hover:bg-ink-100">
-            {t('chess.flip')}
-          </button>
-          <button
-            onClick={() => refresh()}
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-ink-500 hover:bg-ink-100"
-          >
-            <RefreshCw className="h-3 w-3" /> {t('chess.sync')}
-          </button>
-          <button
-            onClick={reset}
-            disabled={busy}
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-ink-500 hover:bg-ink-100"
-          >
-            <RotateCcw className="h-3 w-3" /> {t('chess.new')}
-          </button>
+          <Button size="sm" variant="ghost" onClick={() => setFlipped((value) => !value)}>
+            <FlipVertical2 className="h-4 w-4" aria-hidden="true" /> {t('chess.flip')}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => refresh()}>
+            <RefreshCw className="h-4 w-4" aria-hidden="true" /> {t('chess.sync')}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={reset} disabled={busy}>
+            <RotateCcw className="h-4 w-4" aria-hidden="true" /> {t('chess.new')}
+          </Button>
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border-2 border-ink-800/10">
-        <div className="grid grid-cols-8">
-          {boardRows.map((row, rowIndex) =>
-            row.map((cell) => {
-              const isSelected = selected === cell.square
-              const isTarget = targets.includes(cell.square)
-              const isLast = lastMove?.from === cell.square || lastMove?.to === cell.square
-              return (
-                <button
-                  key={`${rowIndex}-${cell.square}`}
-                  onClick={() => onSquare(cell.square)}
-                  className={`relative flex aspect-square items-center justify-center text-[clamp(1.35rem,6.4vw,2.15rem)] leading-none transition ${
-                    cell.dark ? 'bg-brand-700' : 'bg-brand-50'
-                  } ${isSelected ? 'ring-2 ring-inset ring-amber-400' : ''} ${
-                    isLast ? 'bg-amber-200/70' : ''
-                  }`}
-                  aria-label={cell.square}
-                >
-                  {cell.piece ? (
-                    <span
-                      className={`${cell.piece.color === 'w' ? 'text-white' : 'text-ink-900'} drop-shadow-sm`}
-                      style={{ textShadow: cell.piece.color === 'w' ? '0 1px 1px rgba(0,0,0,.45)' : '0 1px 1px rgba(255,255,255,.25)' }}
-                    >
-                      {glyphs[`${cell.piece.color === 'w' ? cell.piece.type.toUpperCase() : cell.piece.type}`]}
-                    </span>
-                  ) : null}
-                  {isTarget ? (
-                    <span
-                      className={`absolute rounded-full ${
-                        cell.piece ? 'h-full w-full border-[3px] border-amber-400/80' : 'h-2.5 w-2.5 bg-amber-500/80'
-                      }`}
-                    />
-                  ) : null}
-                </button>
-              )
-            }),
-          )}
+      <div className="mx-auto w-full max-w-[30rem] space-y-2">
+        {playerBar(flipped ? 'w' : 'b')}
+
+        <div className="chess-frame rounded-2xl p-1.5 sm:p-2.5">
+          <div className="grid grid-cols-8 overflow-hidden rounded-md" role="grid" aria-label={t('arena.chessTitle')}>
+            {boardRows.map((row, rowIndex) =>
+              row.map((cell) => {
+                const isSelected = selected === cell.square
+                const isTarget = targets.includes(cell.square)
+                const isLast = lastMove?.from === cell.square || lastMove?.to === cell.square
+                const pieceColor = cell.piece?.color
+                return (
+                  <button
+                    key={`${rowIndex}-${cell.square}`}
+                    onClick={() => onSquare(cell.square)}
+                    className={`relative flex aspect-square items-center justify-center ${cell.dark ? 'chess-dark' : 'chess-light'}`}
+                    aria-label={cell.piece ? `${cell.square} ${pieceColor === 'w' ? t('chess.white') : t('chess.black')} ${cell.piece.type.toUpperCase()}` : cell.square}
+                    aria-pressed={isSelected}
+                  >
+                    {isLast ? <span className="absolute inset-0 bg-amber-300/50" aria-hidden="true" /> : null}
+                    {isSelected ? <span className="absolute inset-0 bg-amber-300/80" aria-hidden="true" /> : null}
+                    {checkedKing === cell.square ? <span className="chess-check absolute inset-0" aria-hidden="true" /> : null}
+                    {cell.rank ? (
+                      <span className="chess-coord absolute left-0.5 top-0 text-[0.625rem] font-bold leading-tight sm:text-xs" aria-hidden="true">
+                        {cell.rank}
+                      </span>
+                    ) : null}
+                    {cell.file ? (
+                      <span className="chess-coord absolute bottom-0 right-1 text-[0.625rem] font-bold leading-tight sm:text-xs" aria-hidden="true">
+                        {cell.file}
+                      </span>
+                    ) : null}
+                    {cell.piece ? (
+                      <span
+                        className={`chess-piece chess-piece-${pieceColor} relative text-[clamp(2rem,10.4vw,3.5rem)] ${
+                          lastMove?.to === cell.square ? 'animate-pop' : ''
+                        } ${isSelected ? '-translate-y-0.5 scale-110' : ''} transition-transform`}
+                        aria-hidden="true"
+                      >
+                        {glyphs[cell.piece.type]}
+                      </span>
+                    ) : null}
+                    {isTarget ? (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute rounded-full ${
+                          cell.piece ? 'inset-[4%] border-[0.3rem] border-ink-900/30' : 'h-[30%] w-[30%] bg-ink-900/30'
+                        }`}
+                      />
+                    ) : null}
+                  </button>
+                )
+              }),
+            )}
+          </div>
         </div>
+
+        {playerBar(flipped ? 'b' : 'w')}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-500">
-        <span>{t('chess.hotseat')}</span>
-        <span className="inline-flex items-center gap-1 font-semibold">
-          <Flag className="h-3 w-3" /> {t('chess.moves', { count: history.length })}
-        </span>
-      </div>
+      <p className="text-sm text-ink-500 dark:text-ink-300">{t('chess.hotseat')}</p>
 
       {history.length ? (
-        <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-lg bg-ink-50 p-2 font-mono text-[10px] text-ink-600">
+        <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-lg bg-ink-50 p-2 font-mono text-xs text-ink-600 dark:bg-ink-800/60 dark:text-ink-200">
+          <span className="shrink-0 px-1 py-0.5 font-sans font-semibold text-ink-400">{t('chess.moves', { count: history.length })}</span>
           {history.map((san, index) => (
-            <span key={`${san}-${index}`} className={`rounded px-1.5 py-0.5 ${index === history.length - 1 ? 'bg-brand-100 font-bold text-brand-800' : ''}`}>
+            <span
+              key={`${san}-${index}`}
+              className={`shrink-0 rounded px-1.5 py-0.5 ${index === history.length - 1 ? 'bg-brand-100 font-bold text-brand-800 dark:bg-brand-900/50 dark:text-brand-100' : ''}`}
+            >
               {index % 2 === 0 ? `${Math.floor(index / 2) + 1}.` : ''}
               {san}
             </span>
@@ -237,12 +304,12 @@ export function ChessGame({ room }: { room: GameRoom }) {
       ) : null}
 
       {room.points_awarded ? (
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
           {t('chess.awarded')}
         </p>
       ) : null}
-      {error ? <p className="rounded-lg bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-600">{error}</p> : null}
-      <p className="text-right text-[10px] text-ink-300">{t('chess.lastSync', { time: timeAgo(room.updated_at) })}</p>
+      {error ? <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600 dark:bg-rose-900/20 dark:text-rose-200">{error}</p> : null}
+      <p className="text-right text-xs text-ink-400">{t('chess.lastSync', { time: timeAgo(room.updated_at) })}</p>
     </div>
   )
 }

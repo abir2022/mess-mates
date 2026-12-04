@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Dice5, RotateCcw, Trophy } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { Avatar, Button, Pill } from './ui'
+import { Die } from './game/Die'
 import { memberAvatar, memberName } from '../lib/ledger'
 import { useI18n } from '../lib/i18n'
+import { localDigits } from '../lib/format'
 
-const diceFaces = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅']
 const ROUNDS = 3
 
 export function DiceDuel({
@@ -25,6 +26,9 @@ export function DiceDuel({
   const [rolls, setRolls] = useState(0)
   const [dice, setDice] = useState<[number, number] | null>(null)
   const [rolling, setRolling] = useState(false)
+  // Bumped on every throw so the dice tumble into their new faces.
+  const [throws, setThrows] = useState(0)
+  const [lastRoller, setLastRoller] = useState<string | null>(null)
   const reported = useRef(false)
 
   const nameOf = (id: string) => memberName(ws?.members.find((member) => member.user_id === id))
@@ -54,8 +58,11 @@ export function DiceDuel({
     setRolling(true)
     const a = 1 + Math.floor(Math.random() * 6)
     const b = 1 + Math.floor(Math.random() * 6)
+    // Show the throw at once; the score lands when the cubes have settled.
+    setDice([a, b])
+    setThrows((count) => count + 1)
+    setLastRoller(playerIds[turn])
     setTimeout(() => {
-      setDice([a, b])
       setRolling(false)
       const currentId = playerIds[turn]
       const nextScores = { ...scores, [currentId]: (scores[currentId] ?? 0) + a + b }
@@ -77,7 +84,7 @@ export function DiceDuel({
       } else {
         setTurn((turn + 1) % playerIds.length)
       }
-    }, 550)
+    }, 900)
   }
 
   useEffect(() => {
@@ -93,7 +100,7 @@ export function DiceDuel({
     <div className="space-y-4">
       {phase === 'setup' ? (
         <>
-          <p className="text-xs text-ink-500">{t('dice.body')}</p>
+          <p className="text-sm text-ink-500 dark:text-ink-300">{t('dice.body')}</p>
           <div className="space-y-2">
             {activeMembers.map((member) => {
               const selected = playerIds.includes(member.user_id)
@@ -101,15 +108,16 @@ export function DiceDuel({
                 <button
                   key={member.user_id}
                   onClick={() => togglePlayer(member.user_id)}
-                  className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                  aria-pressed={selected}
+                  className={`flex min-h-12 w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
                     selected ? 'border-brand-400 bg-brand-50' : 'border-ink-200 hover:border-brand-300'
                   }`}
                 >
                   <span className="flex items-center gap-2">
                     <Avatar name={memberName(member)} url={memberAvatar(member)} frame={member.profile.avatar_frame} size="sm" />
-                    <span className="text-xs font-bold text-ink-800">{memberName(member)}</span>
+                    <span className="text-sm font-bold text-ink-800">{memberName(member)}</span>
                   </span>
-                  <span className={`flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-extrabold ${
+                  <span aria-hidden="true" className={`flex h-6 w-6 items-center justify-center rounded-full border text-xs font-extrabold ${
                     selected ? 'border-brand-600 bg-brand-600 text-white' : 'border-ink-200 text-transparent'
                   }`}
                   >
@@ -127,39 +135,59 @@ export function DiceDuel({
 
       {phase === 'play' ? (
         <>
-          <div className="rounded-2xl bg-gradient-to-br from-ink-900 via-brand-800 to-brand-600 p-4 text-center text-white">
-            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-brand-100/70">{t('dice.nowRolling')}</p>
-            <div className="mt-1 flex items-center justify-center gap-2">
-              <Avatar name={nameOf(currentId)} url={avatarOf(currentId)} frame={frameOf(currentId)} size="sm" />
-              <p className="text-sm font-extrabold">{nameOf(currentId)}</p>
+          <div className="game-felt rounded-2xl px-4 pb-4 pt-3 text-center">
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="flex min-w-0 items-center gap-2">
+                <Avatar name={nameOf(currentId)} url={avatarOf(currentId)} frame={frameOf(currentId)} size="sm" />
+                <span className="truncate font-extrabold">{nameOf(currentId)}</span>
+              </span>
+              <span className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold text-white/80">
+                {t('dice.roundShort', { round: localDigits(Math.min(ROUNDS, Math.floor(rolls / playerIds.length) + 1)), rounds: localDigits(ROUNDS) })}
+              </span>
             </div>
-            <div className="mt-3 flex items-center justify-center gap-3 text-5xl leading-none">
-              <span className={rolling ? 'animate-pulse' : ''}>{dice ? diceFaces[dice[0] - 1] : '🎲'}</span>
-              <span className={rolling ? 'animate-pulse' : ''}>{dice ? diceFaces[dice[1] - 1] : '🎲'}</span>
+            <div className="mt-5 flex items-end justify-center gap-6">
+              <Die value={dice?.[0] ?? null} rollKey={throws} rolling={rolling} size={72} label={dice ? t('arena.dieValue', { value: dice[0] }) : t('dice.roll')} />
+              <Die value={dice?.[1] ?? null} rollKey={throws} rolling={rolling} size={72} reverse label={dice ? t('arena.dieValue', { value: dice[1] }) : t('dice.roll')} />
             </div>
-            <Button variant="gold" size="md" className="mt-3" onClick={roll} loading={rolling}>
+            <p className="mt-2 h-8 text-2xl font-extrabold tabular-nums" aria-live="polite">
+              {dice && !rolling ? <span key={throws} className="game-callout inline-block">{lastRoller ? `${nameOf(lastRoller).split(' ')[0]} ` : ''}+{localDigits(dice[0] + dice[1])}</span> : null}
+            </p>
+            <Button variant="gold" size="lg" className="mt-2 w-full max-w-xs" onClick={roll} disabled={rolling}>
               {t('dice.roll')}
             </Button>
-            <p className="mt-2 text-[10px] text-brand-100/70">
-              {t('dice.round', { round: Math.floor(rolls / playerIds.length) + 1, rounds: ROUNDS })}
-            </p>
+            <p className="mt-2 text-xs text-white/70">{t('dice.passHint')}</p>
           </div>
 
           <div className="space-y-1.5">
-            {playerIds.map((id) => (
-              <div
-                key={id}
-                className={`flex items-center justify-between rounded-xl border px-3 py-2 ${
-                  id === currentId ? 'border-brand-300 bg-brand-50/60' : 'border-ink-100'
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <Avatar name={nameOf(id)} url={avatarOf(id)} frame={frameOf(id)} size="xs" />
-                  <span className="text-xs font-bold text-ink-800">{nameOf(id)}</span>
-                </span>
-                <span className="text-sm font-extrabold tabular-nums text-ink-900">{scores[id] ?? 0}</span>
-              </div>
-            ))}
+            {playerIds.map((id, index) => {
+              const thrown = Math.floor(rolls / playerIds.length) + (index < rolls % playerIds.length ? 1 : 0)
+              return (
+                <div
+                  key={id}
+                  className={`flex min-h-12 items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                    id === currentId ? 'border-brand-300 bg-brand-50/60 dark:bg-brand-900/20' : 'border-ink-100 dark:border-ink-800'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Avatar name={nameOf(id)} url={avatarOf(id)} frame={frameOf(id)} size="xs" />
+                    <span className="truncate text-sm font-bold text-ink-800 dark:text-ink-100">{nameOf(id)}</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-3">
+                    <span className="flex gap-1" aria-label={t('dice.throwsDone', { done: thrown, total: ROUNDS })}>
+                      {Array.from({ length: ROUNDS }, (_, step) => (
+                        <span
+                          key={step}
+                          className={`h-2 w-2 rounded-full ${step < thrown ? 'bg-brand-500' : 'bg-ink-200 dark:bg-ink-700'}`}
+                        />
+                      ))}
+                    </span>
+                    <span className="w-8 text-right text-lg font-extrabold tabular-nums text-ink-900 dark:text-white">
+                      {localDigits(scores[id] ?? 0)}
+                    </span>
+                  </span>
+                </div>
+              )
+            })}
           </div>
         </>
       ) : null}
@@ -169,17 +197,17 @@ export function DiceDuel({
           <div className="mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-amber-600">
             <Trophy className="h-7 w-7" />
           </div>
-          <p className="text-sm font-extrabold text-ink-900">
+          <p className="text-lg font-extrabold text-ink-900">
             {tie ? t('dice.tie') : t('dice.wins', { name: nameOf(winnerId) })}
           </p>
-          <p className="mt-0.5 text-xs text-ink-500">{t('dice.reward')}</p>
+          <p className="mt-0.5 text-sm text-ink-500">{t('dice.reward')}</p>
           <div className="mt-4 space-y-1.5 text-left">
             {ranked.map((id, index) => (
               <div key={id} className="flex items-center justify-between rounded-xl border border-ink-100 px-3 py-2">
                 <span className="flex items-center gap-2">
-                  <span className="w-4 text-center text-xs font-extrabold text-ink-400">{index + 1}</span>
+                  <span className="w-5 text-center text-sm font-extrabold text-ink-400">{localDigits(index + 1)}</span>
                   <Avatar name={nameOf(id)} url={avatarOf(id)} frame={frameOf(id)} size="xs" />
-                  <span className="text-xs font-bold text-ink-800">{nameOf(id)}</span>
+                  <span className="text-sm font-bold text-ink-800">{nameOf(id)}</span>
                 </span>
                 <Pill tone={index === 0 ? 'gold' : 'neutral'}>{t('dice.points', { pts: scores[id] ?? 0 })}</Pill>
               </div>

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { RotateCcw, Trophy } from 'lucide-react'
+import { Lock, RotateCcw, Trophy } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { GameRoomBar } from './GameRoomBar'
 import { Button, Pill } from './ui'
@@ -96,6 +96,24 @@ export function HandCricket({ room }: { room: GameRoom }) {
 
   const winnerId = state.winner === null ? null : state.seats[state.winner]
   const finished = state.phase === 'finished'
+  const overs = (balls: number) => `${localDigits(Math.floor(balls / 6))}.${localDigits(balls % 6)}`
+  const chasing = state.turn === 1 && state.target !== null && !finished
+  const chase = state.innings[1]
+  const need = chasing ? Math.max(0, (state.target ?? 0) - chase.runs) : 0
+  const ballsLeft = chasing ? Math.max(0, state.ballsLimit - chase.balls) : 0
+  const live = state.innings[batting]
+  const thisOver = live.balls === 0 ? 0 : live.balls % 6 === 0 ? 6 : live.balls % 6
+
+  const last = state.last
+  const callout = !last
+    ? null
+    : last.out
+      ? { text: t('cricket.outCall'), tone: 'text-flame-400' }
+      : last.runs === 6
+        ? { text: t('cricket.six'), tone: 'text-amber-300' }
+        : last.runs === 4
+          ? { text: t('cricket.four'), tone: 'text-brand-300' }
+          : { text: t('cricket.runsCall', { runs: localDigits(last.runs) }), tone: 'text-white' }
 
   return (
     <div className="space-y-3">
@@ -104,48 +122,87 @@ export function HandCricket({ room }: { room: GameRoom }) {
         busy={busy}
         onSync={() => refresh()}
         status={
-          <Pill tone={finished ? 'gold' : 'brand'}>
-            {finished
-              ? state.winner === null
-                ? t('arena.cricketDraw')
-                : t('arena.cricketWon', { name: nameOf(state.winner) })
-              : t('arena.target', { runs: state.target ?? 0 })}
-          </Pill>
+          finished || state.target !== null ? (
+            <Pill tone={finished ? 'gold' : 'brand'}>
+              {finished
+                ? state.winner === null
+                  ? t('arena.cricketDraw')
+                  : t('arena.cricketWon', { name: nameOf(state.winner) })
+                : t('arena.target', { runs: localDigits(state.target ?? 0) })}
+            </Pill>
+          ) : null
         }
       />
 
-      <div className="grid gap-2 sm:grid-cols-2">
+      {/* Scoreboard, broadcast style: both sides, overs, and the chase. */}
+      <div className="game-felt overflow-hidden rounded-2xl">
         {[0, 1].map((seat) => {
           const card = state.innings[seat]
           const isBatting = !finished && seat === batting
           return (
             <div
               key={seat}
-              className={`rounded-xl border p-3 transition ${
-                isBatting ? 'border-brand-300 bg-brand-50/60 dark:bg-brand-900/20' : 'border-ink-100 dark:border-ink-800'
+              className={`flex min-h-12 items-center justify-between gap-3 px-4 py-2 ${seat === 1 ? 'border-t border-white/10' : ''} ${
+                isBatting ? 'bg-white/10' : ''
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <p className="truncate text-xs font-extrabold text-ink-900 dark:text-ink-100">{nameOf(seat)}</p>
-                {isBatting ? <Pill tone="brand">{t('arena.batting')}</Pill> : null}
-              </div>
-              <p className="mt-1 text-2xl font-extrabold tabular-nums text-ink-900 dark:text-white">
-                {localDigits(String(card.runs))}
-                <span className="ml-1 text-[11px] font-bold text-ink-400">
-                  {t('arena.balls', { balls: card.balls })}
+              <span className="flex min-w-0 items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className={`h-3 w-3 shrink-0 rounded-full ${isBatting ? 'cricket-ball relative' : 'bg-white/20'}`}
+                />
+                <span className="truncate text-sm font-extrabold">{nameOf(seat)}</span>
+                {isBatting ? <span className="sr-only">{t('arena.batting')}</span> : null}
+              </span>
+              <span className="flex shrink-0 items-baseline gap-2 tabular-nums">
+                <span className="text-2xl font-extrabold">
+                  {localDigits(card.runs)}
+                  {card.out ? <span className="text-flame-400">/{localDigits(1)}</span> : null}
                 </span>
-              </p>
-              <p className="mt-0.5 text-[10px] font-semibold text-ink-400">{card.out ? t('arena.out') : '—'}</p>
+                <span className="text-xs font-semibold text-white/70">
+                  {t('cricket.overs', { overs: overs(card.balls), limit: localDigits(state.ballsLimit / 6) })}
+                </span>
+              </span>
             </div>
           )
         })}
+        {!finished ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-black/25 px-4 py-2 text-sm">
+            <span className="font-semibold text-white/85">
+              {chasing
+                ? t('cricket.need', { runs: localDigits(need), balls: localDigits(ballsLeft) })
+                : t('cricket.firstInnings')}
+            </span>
+            <span className="flex items-center gap-1.5" aria-label={t('cricket.thisOver')}>
+              {Array.from({ length: 6 }, (_, index) => (
+                <span
+                  key={index}
+                  className={`h-2.5 w-2.5 rounded-full ${index < thisOver ? 'bg-amber-300' : 'bg-white/20'}`}
+                />
+              ))}
+            </span>
+          </div>
+        ) : null}
       </div>
 
-      {state.last && !finished ? (
-        <p className="rounded-lg bg-ink-50 px-3 py-2 text-[11px] font-semibold text-ink-600 dark:bg-ink-800/60 dark:text-ink-200">
-          {state.last.batter} vs {state.last.bowler} ·{' '}
-          {state.last.out ? t('arena.out') : t('arena.runs', { runs: state.last.runs })}
-        </p>
+      {last && callout && !finished ? (
+        <div className="flex items-center justify-between gap-3 rounded-2xl bg-ink-900 px-4 py-3 text-white dark:bg-ink-800" aria-live="polite">
+          <span key={`${batting}-${live.balls}`} className={`game-callout text-2xl font-black tracking-tight ${callout.tone}`}>
+            {callout.text}
+          </span>
+          <span className="flex items-center gap-2 text-xs font-semibold text-white/75">
+            <span className="flex flex-col items-center gap-0.5">
+              <span className="cricket-ball relative flex h-8 w-8 items-center justify-center text-sm font-extrabold">{localDigits(last.batter)}</span>
+              {t('cricket.bat')}
+            </span>
+            <span className="flex flex-col items-center gap-0.5">
+              <span className="cricket-ball cricket-ball-picked relative flex h-8 w-8 items-center justify-center text-sm font-extrabold">
+                {localDigits(last.bowler)}
+              </span>
+              {t('cricket.bowl')}
+            </span>
+          </span>
+        </div>
       ) : null}
 
       {finished ? (
@@ -153,10 +210,10 @@ export function HandCricket({ room }: { room: GameRoom }) {
           <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 dark:bg-amber-800/40 dark:text-amber-300">
             <Trophy className="h-6 w-6" />
           </div>
-          <p className="text-sm font-extrabold text-ink-900 dark:text-ink-100">
+          <p className="text-lg font-extrabold text-ink-900 dark:text-ink-100">
             {state.winner === null ? t('arena.cricketDraw') : t('arena.cricketWon', { name: nameOf(state.winner) })}
           </p>
-          <p className="mt-1 text-[11px] text-ink-500 dark:text-ink-300">
+          <p className="mt-1 text-xs text-ink-500 dark:text-ink-300">
             {winnerId === user.id
               ? t('arena.youWin')
               : winnerId
@@ -170,36 +227,43 @@ export function HandCricket({ room }: { room: GameRoom }) {
       ) : (
         <>
           <div>
-            <p className="text-xs font-extrabold text-ink-800 dark:text-ink-100">{prompt}</p>
-            <p className="mt-0.5 text-[11px] text-ink-500 dark:text-ink-300">{t('arena.ballHint')}</p>
+            <p className="text-base font-extrabold text-ink-900 dark:text-ink-100">{prompt}</p>
+            {pendingBatter !== null ? (
+              <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 dark:text-brand-300">
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" /> {t('cricket.lockedIn')}
+              </p>
+            ) : (
+              <p className="mt-0.5 text-sm text-ink-500 dark:text-ink-300">{t('arena.ballHint')}</p>
+            )}
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="mx-auto grid max-w-sm grid-cols-3 gap-3 sm:gap-4">
             {[1, 2, 3, 4, 5, 6].map((value) => (
               <button
                 key={value}
+                type="button"
                 onClick={() => tap(value)}
                 disabled={busy}
-                className={`min-h-14 rounded-xl border text-lg font-extrabold transition active:scale-[0.98] disabled:opacity-50 ${
-                  pendingBatter === value
-                    ? 'border-brand-500 bg-brand-600 text-white'
-                    : 'border-ink-200 bg-white text-ink-800 hover:border-brand-300 dark:border-ink-700 dark:bg-ink-800 dark:text-ink-100'
+                aria-label={t('cricket.pick', { n: value })}
+                // The batter's pick stays hidden: the bowler is looking at the same screen.
+                className={`cricket-ball relative mx-auto flex aspect-square w-full max-w-[5.5rem] items-center justify-center text-3xl font-black transition active:scale-95 disabled:opacity-50 ${
+                  pendingBatter !== null ? 'cricket-ball-picked' : ''
                 }`}
               >
-                {value}
+                {localDigits(value)}
               </button>
             ))}
           </div>
-          <p className="text-[10px] text-ink-400">{t('arena.cricketHint')}</p>
+          <p className="text-sm text-ink-500 dark:text-ink-300">{t('arena.cricketHint')}</p>
         </>
       )}
 
       {room.points_awarded ? (
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
           {t('arena.pointsClaimed')}
         </p>
       ) : null}
       {error ? (
-        <p className="rounded-lg bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-600 dark:bg-rose-900/20 dark:text-rose-200">
+        <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600 dark:bg-rose-900/20 dark:text-rose-200">
           {error}
         </p>
       ) : null}

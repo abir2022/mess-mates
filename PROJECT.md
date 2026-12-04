@@ -750,6 +750,24 @@ Modals are bottom sheets on phones (drag handle, sticky header/footer, body scro
    additive, never the only affordance.
 6. **Reduced motion** is honoured globally (`prefers-reduced-motion` disables animation).
 
+### 19.3a Game tables (4 Dec 2026)
+
+The Arena games are drawn like physical games, not like forms. The board materials are fixed
+colours, so they live as classes in `src/index.css` (section "Game tables"). Each one has a dimmer
+`html.dark` twin, and the reduced-motion block turns off its motion.
+
+| Class / component | Used by | What it draws |
+|---|---|---|
+| `.game-felt` | lobby covers, dice table, Ludo die tray, cricket scoreboard | dark teal table felt with soft top light |
+| `.chess-frame`, `.chess-light/-dark`, `.chess-piece-w/-b`, `.chess-check` | `ChessGame` | wooden board. Both sides use the solid glyphs plus `U+FE0E`, so white pieces are ivory with a dark outline and stay visible on light squares. Also: coordinates, last-move and check highlights, captured pieces, material lead. |
+| `<Die>` (`src/components/game/Die.tsx`) + `.die-*` | `DiceDuel`, `LudoGame`, covers | 3D CSS cube with pips. Bumping `rollKey` adds whole turns, so the cube tumbles into the face the caller (or server) chose. |
+| `.ludo-board`, `.ludo-cell`, `.ludo-pawn(-ready)` | `LudoGame` | yards with nests, start and safe stars, coloured home lanes, a four-triangle home, glossy pawns. Pawns glide between squares, and the ones you can move bob and take taps. |
+| `.cricket-ball(-picked)`, `.game-callout` | `HandCricket` | leather-ball number pad and a broadcast scoreboard (overs, "need X off Y", balls this over), with FOUR/SIX/OUT callouts. The batter's pick is never highlighted, so the bowler cannot see it. |
+| `<GameCover>` (`src/components/game/GameCovers.tsx`) | Arena game cards | original mini art per game, which replaced the icon-in-gradient headers |
+
+Game logic, sync and scoring did not change. The rule that board pieces and seat colours (rose,
+emerald, amber, sky) are game materials, not brand colours, applies only inside these components.
+
 ### 19.4 Design skills installed in-repo
 
 Installed under `.agents/skills/` (agent-agnostic convention, read by `AGENTS.md`):

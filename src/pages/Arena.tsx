@@ -25,6 +25,7 @@ import { createHandCricket } from '../lib/games/handCricket'
 import { createLudo } from '../lib/games/ludo'
 import type { GameRoom, GameType, MessChallenge } from '../lib/types'
 import { pollProgress } from '../lib/governance'
+import { GameCover } from '../components/game/GameCovers'
 import { DiceDuel } from '../components/DiceDuel'
 import { GamesMigrationError, MigrationError, avatarFrames, bannerClass, guildBanners, guildEmblems } from '../lib/backend'
 import { GuildLooks } from '../components/GuildLooks'
@@ -569,13 +570,14 @@ function GamesTab() {
     <div className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2">
         <div className="card overflow-hidden">
-          <div className="relative overflow-hidden bg-gradient-to-br from-ink-900 to-brand-700 p-4 text-white">
-            <div className="absolute -right-8 -top-10 h-28 w-28 rounded-full bg-brand-300/20 blur-2xl" />
-            <span className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/15 backdrop-blur">
-              <Swords className="h-5 w-5 text-brand-100" />
-            </span>
-            <p className="relative mt-2.5 text-base font-extrabold">{t('arena.chessTitle')}</p>
-            <p className="relative mt-0.5 text-[11px] text-brand-50/70">{t('arena.chessBody')}</p>
+          <div className="game-felt flex min-h-[8rem] items-center justify-between gap-3 p-4">
+            <div className="min-w-0">
+              <p className="text-lg font-extrabold">{t('arena.chessTitle')}</p>
+              <p className="mt-1 text-sm text-white/75">{t('arena.chessBody')}</p>
+            </div>
+            <div className="shrink-0 pr-1">
+              <GameCover game="chess" />
+            </div>
           </div>
           <div className="flex items-center justify-between p-3.5">
             <Button size="sm" onClick={createChess}>
@@ -586,13 +588,14 @@ function GamesTab() {
         </div>
 
         <div className="card overflow-hidden">
-          <div className="relative overflow-hidden bg-gradient-to-br from-flame-600 to-amber-500 p-4 text-white">
-            <div className="absolute -right-8 -top-10 h-28 w-28 rounded-full bg-white/20 blur-2xl" />
-            <span className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-white/20 ring-1 ring-white/25 backdrop-blur">
-              <Dice5 className="h-5 w-5" />
-            </span>
-            <p className="relative mt-2.5 text-base font-extrabold">{t('arena.diceTitle')}</p>
-            <p className="relative mt-0.5 text-[11px] text-white/80">{t('arena.diceBody')}</p>
+          <div className="game-felt flex min-h-[8rem] items-center justify-between gap-3 p-4">
+            <div className="min-w-0">
+              <p className="text-lg font-extrabold">{t('arena.diceTitle')}</p>
+              <p className="mt-1 text-sm text-white/75">{t('arena.diceBody')}</p>
+            </div>
+            <div className="shrink-0 pr-1">
+              <GameCover game="dice" />
+            </div>
           </div>
           <div className="flex items-center justify-between p-3.5">
             <Button size="sm" variant="secondary" onClick={() => setDiceOpen(true)}>
@@ -605,13 +608,14 @@ function GamesTab() {
 
       <div className="grid gap-3 md:grid-cols-2">
         <div className="card overflow-hidden">
-          <div className="relative overflow-hidden bg-gradient-to-br from-brand-800 to-ink-900 p-4 text-white">
-            <div className="absolute -right-8 -top-10 h-28 w-28 rounded-full bg-brand-300/20 blur-2xl" />
-            <span className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/15 backdrop-blur">
-              <Target className="h-5 w-5 text-brand-100" />
-            </span>
-            <p className="relative mt-2.5 text-base font-extrabold">{t('arena.handCricketTitle')}</p>
-            <p className="relative mt-0.5 text-[11px] text-brand-50/70">{t('arena.handCricketBody')}</p>
+          <div className="game-felt flex min-h-[8rem] items-center justify-between gap-3 p-4">
+            <div className="min-w-0">
+              <p className="text-lg font-extrabold">{t('arena.handCricketTitle')}</p>
+              <p className="mt-1 text-sm text-white/75">{t('arena.handCricketBody')}</p>
+            </div>
+            <div className="shrink-0 pr-1">
+              <GameCover game="cricket" />
+            </div>
           </div>
           <div className="flex items-center justify-between p-3.5">
             <Button size="sm" variant="secondary" onClick={openCricket}>
@@ -622,13 +626,14 @@ function GamesTab() {
         </div>
 
         <div className="card overflow-hidden">
-          <div className="relative overflow-hidden bg-gradient-to-br from-amber-500 to-flame-600 p-4 text-white">
-            <div className="absolute -right-8 -top-10 h-28 w-28 rounded-full bg-white/20 blur-2xl" />
-            <span className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-white/20 ring-1 ring-white/25 backdrop-blur">
-              <Dices className="h-5 w-5" />
-            </span>
-            <p className="relative mt-2.5 text-base font-extrabold">{t('arena.ludoTitle')}</p>
-            <p className="relative mt-0.5 text-[11px] text-white/80">{t('arena.ludoBody')}</p>
+          <div className="game-felt flex min-h-[8rem] items-center justify-between gap-3 p-4">
+            <div className="min-w-0">
+              <p className="text-lg font-extrabold">{t('arena.ludoTitle')}</p>
+              <p className="mt-1 text-sm text-white/75">{t('arena.ludoBody')}</p>
+            </div>
+            <div className="shrink-0 pr-1">
+              <GameCover game="ludo" />
+            </div>
           </div>
           <div className="flex items-center justify-between p-3.5">
             <Button size="sm" onClick={openLudo}>
