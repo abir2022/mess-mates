@@ -821,6 +821,38 @@ html.dark .game-felt {
     #0b2a28;
 }
 
+/* Night table for Mess Thief: deeper, with a few stars. */
+.game-night {
+  background:
+    radial-gradient(1.5px 1.5px at 18% 22%, rgba(255, 255, 255, 0.8), transparent 60%),
+    radial-gradient(1px 1px at 42% 12%, rgba(255, 255, 255, 0.7), transparent 60%),
+    radial-gradient(1.5px 1.5px at 68% 30%, rgba(255, 255, 255, 0.6), transparent 60%),
+    radial-gradient(1px 1px at 86% 58%, rgba(255, 255, 255, 0.6), transparent 60%),
+    radial-gradient(120% 90% at 50% 0%, rgba(99, 102, 241, 0.22), transparent 65%),
+    #121a33;
+}
+html.dark .game-night {
+  background:
+    radial-gradient(1.5px 1.5px at 18% 22%, rgba(255, 255, 255, 0.7), transparent 60%),
+    radial-gradient(1px 1px at 42% 12%, rgba(255, 255, 255, 0.6), transparent 60%),
+    radial-gradient(1.5px 1.5px at 68% 30%, rgba(255, 255, 255, 0.5), transparent 60%),
+    radial-gradient(1px 1px at 86% 58%, rgba(255, 255, 255, 0.5), transparent 60%),
+    radial-gradient(120% 90% at 50% 0%, rgba(99, 102, 241, 0.16), transparent 65%),
+    #0c1226;
+}
+.game-night-sky { background: #121a33; }
+html.dark .game-night-sky { background: #0c1226; }
+.game-day {
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(253, 230, 138, 0.3), transparent 60%),
+    #134e4a;
+}
+html.dark .game-day {
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(253, 230, 138, 0.18), transparent 60%),
+    #0d3532;
+}
+
 /* Chess */
 .chess-frame {
   background: linear-gradient(160deg, #6e4527, #4a2b16);
@@ -965,10 +997,29 @@ html.dark .ludo-pawn { box-shadow: 0 0 0 2px #0f2b3d, 0 3px 5px rgba(0, 0, 0, 0.
 }
 .game-callout { animation: game-callout 0.45s cubic-bezier(0.2, 0.8, 0.3, 1.2) both; }
 
+/* Win confetti: each piece falls with its own delay, drift and spin. */
+.win-burst span {
+  animation: win-fall 1.9s cubic-bezier(0.25, 0.6, 0.4, 1) var(--fall-delay, 0s) both;
+}
+@keyframes win-fall {
+  0% { opacity: 0; transform: translate(0, -10px) rotate(0); }
+  10% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--fall-x, 0), 240px) rotate(var(--fall-spin, 360deg)); }
+}
+
+/* Mess Thief phase change: the table fades between night and day. */
+.thief-phase { animation: thief-phase-in 0.45s ease-out both; }
+@keyframes thief-phase-in {
+  0% { opacity: 0; transform: translateY(6px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .die-cube,
   .ludo-pawn { transition: none; }
   .die-rolling,
   .ludo-pawn-ready,
-  .game-callout { animation: none; }
+  .game-callout,
+  .thief-phase { animation: none; }
+  .win-burst { display: none; }
 }

@@ -1,10 +1,8 @@
-import { Die } from './Die'
-
 /**
  * Small, original cover art for the Arena game cards: each game shows its own
  * board or kit instead of an icon in a gradient. Purely decorative.
  */
-export function GameCover({ game }: { game: 'chess' | 'dice' | 'cricket' | 'ludo' }) {
+export function GameCover({ game }: { game: 'chess' | 'thief' | 'cricket' | 'ludo' }) {
   if (game === 'chess') {
     const pieces: Record<number, { glyph: string; color: 'w' | 'b' }> = {
       1: { glyph: '♚︎', color: 'b' },
@@ -29,13 +27,20 @@ export function GameCover({ game }: { game: 'chess' | 'dice' | 'cricket' | 'ludo
     )
   }
 
-  if (game === 'dice') {
+  if (game === 'thief') {
+    // Night in the mess: a moon, the curry pot with its lid knocked askew, and a
+    // police badge glinting in the corner.
     return (
-      <div aria-hidden="true" className="flex items-end gap-2">
-        <Die value={6} tilt size={40} label="" />
-        <div className="-mb-1 rotate-12">
-          <Die value={3} tilt reverse size={34} label="" />
-        </div>
+      <div aria-hidden="true" className="relative h-24 w-28">
+        <span className="absolute right-1 top-0 h-9 w-9 rounded-full bg-amber-100 shadow-[0_0_24px_rgba(254,243,199,0.55)]" />
+        <span className="game-night-sky absolute right-[-0.35rem] top-[-0.3rem] h-9 w-9 rounded-full" />
+        <span className="absolute bottom-2 left-3 h-10 w-16 rounded-b-[1.4rem] rounded-t-md bg-gradient-to-b from-ink-300 to-ink-500 shadow-lg" />
+        <span className="absolute bottom-[3.05rem] left-5 h-2 w-14 -rotate-12 rounded-full bg-ink-200" />
+        <span className="absolute bottom-[3.45rem] left-[2.6rem] h-1.5 w-3 -rotate-12 rounded-full bg-ink-100" />
+        <span className="absolute bottom-[2.6rem] left-[1.15rem] h-2 w-12 rounded-full bg-flame-400/90" />
+        <span className="absolute bottom-0 right-1 flex h-10 w-10 rotate-12 items-center justify-center rounded-xl bg-sky-500 text-lg font-black text-white shadow-lg ring-2 ring-sky-200">
+          ★
+        </span>
       </div>
     )
   }

@@ -16,7 +16,7 @@
 - **Deposits** — money each member pays into the mess, with payment method, transaction reference and optional receipt image.
 - **Automatic settlement** — meal rate, per-member payable, deposits, carried dues/credit and final balances.
 - **Social layer** — announcement/chat board, bazar duty roster with WhatsApp nudges, polls.
-- **Gamification** — guild points, chess rooms, pass-and-play dice duels, global guild leaderboard, avatar frames.
+- **Gamification** — guild points, chess rooms, Hand Cricket, Mess Ludo, Mess Thief (চোর-পুলিশ) for 5–7 players, global guild leaderboard, avatar frames.
 - **Monetization hooks** — free tier with ad slots and a demo "Pro mess" upgrade (billing provider not wired).
 - **Bangla + English** UI, offline-tolerant writes, installable PWA, print/PDF/CSV/JSON exports.
 
@@ -109,7 +109,8 @@ MessGuild App/
 │  │  ├─ ReminderCenter.tsx       In-app reminders + device notification + WhatsApp
 │  │  ├─ Monetization.tsx         Ad/reward preview, Pro upgrade modal, BannerAdSlot
 │  │  ├─ ChessGame.tsx            Hot-seat chess with Supabase-synced room state
-│  │  ├─ DiceDuel.tsx             Pass-and-play dice, 2–4 players, 3 rounds
+│  │  ├─ MessThief.tsx            Mess Thief (চোর-পুলিশ), 5–7 players, one phone each
+│  │  ├─ game/WinBurst.tsx        Confetti + trophy banner for the winner's own phone
 │  │  └─ ErrorBoundary.tsx        Recoverable crash screen
 │  ├─ pages/
 │  │  ├─ Auth.tsx                 Splash, sign-in, create/join mess onboarding
@@ -210,7 +211,7 @@ All tables live in `public`. RLS is enabled on every table. IDs are UUIDs except
 | `polls` | `mess_id`, `question`, `options_json`, `closes_at`, `created_by` | options are a JSON array of strings |
 | `poll_votes` | `poll_id`, `user_id`, `option_index`, unique (`poll_id`,`user_id`) | one vote per member, updatable |
 | `mess_messages` | `mess_id`, `user_id`, `content` (≤800 chars), `is_announcement` | trigger trims to latest 100 per mess |
-| `game_rooms` | `mess_id`, `game_type` (`chess`/`dice`/`challenge`/`hand_cricket`/`ludo`), `code`, `state_json`, `status`, `winner_user_id`, `points_awarded` | chess = `{fen, history, lastMove}`; hand cricket = `{seats, innings, turn, target, phase, last, winner}`; ludo = `{seats, tokens, turn, dice, seq, rolls, phase, winnerSeat, winnerTeam}` |
+| `game_rooms` | `mess_id`, `game_type` (`chess`/`dice`/`challenge`/`hand_cricket`/`ludo`/`thief`; `dice` stays for old rows), `code`, `state_json`, `status`, `winner_user_id`, `points_awarded` | chess = `{fen, history, lastMove, players?: {w, b}}`; thief = `{players, names, alive, phase, round, acted, log, winner, roles (only when finished), host, phaseStartedAt, paid}`; hand cricket = `{seats, innings, turn, target, phase, last, winner}`; ludo = `{seats, tokens, turn, dice, seq, rolls, phase, winnerSeat, winnerTeam}` |
 | `signup_errors` | `user_id`, `email`, `sqlstate`, `message` | diagnostics only; service-role readable, no policies |
 | Storage `deposit-proofs` | path `<mess_id>/<uuid>.<ext>` | private bucket, 5 MB, png/jpeg/webp/pdf |
 
@@ -367,9 +368,11 @@ Four tabs share the selected cycle:
 
 1. **Polls** — create (question, 2–4 options, closes in 1/2/3/7 days). Vote once, change vote allowed until close. Results bars appear after you vote or when closed. Delete own poll; managers can delete any.
 2. **Games**
-   - **Chess** — creates a `game_rooms` row with initial FEN; board is hot-seat, every move writes `{fen, history, lastMove}`; checkmate sets winner and calls `award_game_win` (+25 guild points, +10 XP, once). Other players must press Sync/refresh to see moves (no realtime subscription).
-   - **Dice Duel** — local pass-and-play, 2–4 active members, 3 rounds each; on completion the client creates a finished `dice` room and awards the win.
-   - **Hand Cricket** — 18 balls an innings, same number is out, second side chases. Two seats from the member picker; an empty seat is a bot. Every ball writes the whole match to `state_json`; a finished match calls `game_finish`, which pays only the winner's own account.
+   - **Fair play (016)** — guild points are paid only when at least two different members played the game, and at most 5 paid wins per mess per Dhaka day (`game_pay_mess`, ledger `game_payouts`). Practice against bots is free and pays nothing. The lobby shows the rule and the wins left (`game_wins_left`).
+   - **Chess** — the host picks two players (`state.players = {w, b}`); each phone can only move its own side, Black sees the board from its side, and anyone else watches. Every move writes `{players, fen, history, lastMove}` (the database refuses a write that changes `players`). A checkmate calls `award_game_win`, which checks the mate on the recorded board and that the caller owns the winning colour. A board with no players is a practice board.
+   - **Hand Cricket** — 18 balls an innings, same number is out, second side chases. With 016 a new match runs on the server (`cricket_create`, `cricket_pick`): each player picks on their own phone, the picks stay in `game_secrets` until both are in, and nobody can write the match directly. An empty seat is a bot that picks on the server. Older one-phone matches keep the local mode and `game_finish`.
+   - **Mess Thief (চোর-পুলিশ)** — 5–7 members, each on their own phone. The server deals one Thief (two at seven), one Police and Mates (মেসমেট), and keeps roles in `thief_roles`. Night: everyone picks someone (so nobody can tell who acted); the Thief's pick goes to bed hungry, the Police learns whether their pick is a thief. Day: everyone votes, the single top vote is out, a tie spares all. Mates win when every thief is out; thieves win when they match everyone else. `thief_me` tells a player only their own role, partner and checks; `thief_act` records a pick and settles the phase when all have picked; the host may `thief_advance` after 90 s. The winning side gets +10 XP each and the mess +25 (within the daily cap). Rules live in `src/lib/games/thief.ts` (mirrored by the demo and `tests/thief.test.ts`).
+   - **Dice Duel** was removed (4 Dec 2026): it was a one-phone game anyone could "win".
        - **Mess Ludo** — four seats in two teams (0 & 2 against 1 & 3), `duo` mode gives two mates two partner seats each, `squad` mode one seat each. The die is **rolled by the database** (`game_roll`) into an append-only ledger, and every move goes through `game_move` / `game_pass`, which check the turn, the die, the capture and the win on a locked row. A guard trigger refuses a browser write to a Ludo room's board, so the client only ever sends a token id. Empty seats are bots and any member's device may drive them.
    - **Challenge room** — rewarded-ad gate, then a chess room with a custom title.
 3. **Guild** — guild banner/emblem pickers (any member can change the mess guild identity), avatar frame picker (premium frames gated by Pro or a rewarded ad), global leaderboard from `guild_leaderboard`, own rank.
@@ -417,7 +420,7 @@ Managers also get "Remind all" which composes a WhatsApp message listing every d
 - `src/lib/i18n.ts` holds a single typed English object (`as const`) → `MessageKey`, and `bn: Record<MessageKey, string>`. A missing Bangla key is a TypeScript error.
 - `useI18n()` returns `{ lang, setLang, toggle, t }`; language persists in `mm_lang_v1`; `<html lang>` and the Hind Siliguri font class are updated.
 - Dates use `toLocaleDateString('en-US')` helpers in `format.ts`, so month names stay English in both languages.
-- Known untranslated UI: PDF body/labels, transient `run(...)` success/error toasts and offline-sync messages, Monetization modals/banner, ChessGame/DiceDuel instructions, ErrorBoundary, WhatsApp message templates, `relativeDay` ("Today"/"Tomorrow"), `roleLabel` enum values in a few pills.
+- Known untranslated UI: PDF body/labels, transient `run(...)` success/error toasts and offline-sync messages, Monetization modals/banner, ChessGame instructions, ErrorBoundary, WhatsApp message templates, `relativeDay` ("Today"/"Tomorrow"), `roleLabel` enum values in a few pills.
 
 ---
 
@@ -457,6 +460,7 @@ You need a Supabase account and project. The existing project ref is `eyzjjtyujy
    13. `supabase/migrations/013_play_launch.sql` — Play launch: closes the anon leaderboard read, the `join_mess` bypass and anonymous `client_errors` writes; adds terms acceptance, free Pro early-access requests (`pro_requests`), content reports and the admin moderation queue, user blocks, and self-service account deletion that leaves every mess and revokes the sign-in identity (sessions, refresh tokens, OAuth identities, email scrub and ban) while keeping an anonymous profile tombstone for settled records.
    14. `supabase/migrations/014_platform_admin.sql` — owner console: platform announcements, events, moderation and Pro grants.
    15. `supabase/migrations/015_ledger_integrity.sql` — closes direct-write holes and repairs 006's `protect_pro_flag()` (which failed on profile and mess updates): deposits are manager-only (members use `request_deposit`), a buyer cannot approve their own bazar, members cannot re-key a meal/bazar row to another member, month or day, messes can only be created through `create_mess`, `guild_points`/Pro/`xp_points`/`email` are not client-writable, push subscriptions must belong to a mess the user is in, and the platform owner is re-seeded from the **verified `auth.users` email** (removing any owner row seeded from a forged `profiles.email`). Run it right after 014; it needs no client change.
+   16. `supabase/migrations/016_fair_play_and_mess_thief.sql` — fair play and Mess Thief: `game_type` gains `thief`; `game_payouts` + `game_pay_mess` (two humans, five paid wins per mess per Dhaka day, +25 guild points) and `game_wins_left()`; `award_game_win` re-checks a chess mate on the board and the caller's colour; `game_finish` pays Ludo only with two humans; the `game_rooms_fair_guard` trigger locks chess seats and turn order and makes server-run rooms read-only to clients; two-phone Hand Cricket (`cricket_create`, `cricket_pick`, hidden `game_secrets`); Mess Thief (`thief_create`, `thief_me`, `thief_act`, `thief_advance`, secret `thief_roles` / `thief_actions`). Idempotent; verified on PGlite. The client detects a missing RPC and falls back (one-phone cricket; Mess Thief shows "needs migration 016").
    > **Current live project (verified 29 Nov 2026):** `010`, `011` and `012` are applied — `cycle_totals`, `game_roll`, `guild_look_open` and `my_challenges` all exist and answer with their own errors rather than “function not found”. The 27 Nov client predates them; the current bundle from 29 Nov includes them. **`013` is written but not yet applied**: run it before the next deploy, because terms acceptance, free Pro requests, reports, blocks and self-service deletion depend on it. The three live security findings it closes are detailed in [`AUDIT.md`](AUDIT.md); the Play submission steps are in [`PLAY_RELEASE.md`](PLAY_RELEASE.md).
 3. **Auth → Providers → Google**: enable, add the Google client ID/secret from Google Cloud Console. Authorised redirect URI in Google Cloud: `https://<project-ref>.supabase.co/auth/v1/callback`.
 4. **Auth → URL Configuration**:
@@ -600,6 +604,7 @@ bandwidth). Supabase stays the backend; only the web host changes.
 | `tests/export.test.ts` | JSON backup envelope, CSV quoting/BOM/rows, filename slugs |
 | `tests/i18n.test.ts` | interpolation, missing placeholders, every key present in Bangla, sample translations differ |
 | `tests/reminders.test.ts` | dues/duty/meals/poll/approval rules, tones/links, outstanding dues ordering, WhatsApp text |
+| `tests/thief.test.ts` | Mess Thief role deal, night/day resolution, tied vote, both win conditions, pick validation |
 | `tests/closeOut.test.ts` | close-out warnings (pending bazar, empty month, no deposits), informational dues/credit, transfer count |
 
 Not covered: React components, Supabase RLS/RPCs, auth flows, PWA/service worker, PDF layout, print CSS. Those are verified manually (or not at all — see §16).
@@ -758,12 +763,15 @@ colours, so they live as classes in `src/index.css` (section "Game tables"). Eac
 
 | Class / component | Used by | What it draws |
 |---|---|---|
-| `.game-felt` | lobby covers, dice table, Ludo die tray, cricket scoreboard | dark teal table felt with soft top light |
+| `.game-felt` | lobby covers, Ludo die tray, cricket scoreboard | dark teal table felt with soft top light |
 | `.chess-frame`, `.chess-light/-dark`, `.chess-piece-w/-b`, `.chess-check` | `ChessGame` | wooden board. Both sides use the solid glyphs plus `U+FE0E`, so white pieces are ivory with a dark outline and stay visible on light squares. Also: coordinates, last-move and check highlights, captured pieces, material lead. |
-| `<Die>` (`src/components/game/Die.tsx`) + `.die-*` | `DiceDuel`, `LudoGame`, covers | 3D CSS cube with pips. Bumping `rollKey` adds whole turns, so the cube tumbles into the face the caller (or server) chose. |
+| `<Die>` (`src/components/game/Die.tsx`) + `.die-*` | `LudoGame` | 3D CSS cube with pips. Bumping `rollKey` adds whole turns, so the cube tumbles into the face the caller (or server) chose. |
 | `.ludo-board`, `.ludo-cell`, `.ludo-pawn(-ready)` | `LudoGame` | yards with nests, start and safe stars, coloured home lanes, a four-triangle home, glossy pawns. Pawns glide between squares, and the ones you can move bob and take taps. |
 | `.cricket-ball(-picked)`, `.game-callout` | `HandCricket` | leather-ball number pad and a broadcast scoreboard (overs, "need X off Y", balls this over), with FOUR/SIX/OUT callouts. The batter's pick is never highlighted, so the bowler cannot see it. |
-| `<GameCover>` (`src/components/game/GameCovers.tsx`) | Arena game cards | original mini art per game, which replaced the icon-in-gradient headers |
+| `<GameCover>` (`src/components/game/GameCovers.tsx`) | Arena game cards | original mini art per game (chess, thief, cricket, ludo), which replaced the icon-in-gradient headers |
+| `.game-night`, `.game-day`, `.thief-phase` | `MessThief`, Mess Thief lobby card | starry night table and daylight table; a new phase slides in |
+| `<WinBurst>` + `.win-burst` | Chess, Hand Cricket, Ludo, Mess Thief | confetti for 2.4 s and a trophy banner, shown only on the winner's own phone when a mate was beaten. Reduced motion keeps only the banner. |
+| `buzz()` (`src/lib/haptics.ts`) | all games | short vibrations: tap (move, pick), strong (capture, OUT, a six on the die), turn (your turn, new phase), win. Silent without the Vibration API (iOS) and under reduced motion. |
 
 Game logic, sync and scoring did not change. The rule that board pieces and seat colours (rose,
 emerald, amber, sky) are game materials, not brand colours, applies only inside these components.
@@ -1515,7 +1523,7 @@ This pass implements the rest of the audit: everything that did not need a vendo
 - UI UX Pro Max skill updated to upstream `49ae512`, in `.claude/skills/` (Claude Code) and `.agents/skills/`.
 
 **Still open (needs a product decision or a bigger change)**
-- `game_rooms.winner_user_id` is still client-written. Move it behind an RPC.
+- ~~`game_rooms.winner_user_id` is still client-written.~~ Since 016 it no longer decides points: chess is re-checked on the board, Ludo/cricket/thief winners come from server-run state, and a client may only name itself as the chess winner.
 - Granted Pro never expires on the client (`is_pro_mess` ignores `pro_until`).
 - Realtime subscribes to the 014 tables on the shared channel. It may fail before 014 runs (unverified).
 - Before 013, report, block and Pro requests show a raw "function not found" message.
@@ -1536,3 +1544,13 @@ This is the first step of the "game-night shell, ledger-grade core" direction: d
 - **Dashboard chrome:** the all-caps "Live cycle" label, the "mess · month · invite code" line and the header Settlement button are gone. The mess name and code are in the header and guild sheet, and Settle is in the dock and rail. An archived month shows a pill instead.
 - **`Stepper`:** its buttons no longer shrink below 44 px in narrow grids.
 - **Next steps in this direction:** Mess Wrapped month-end share cards, quests built from chores with XP and titles, "Duel for duty" (a game decides tomorrow's bazar), then campus leagues, plus a quiet mode for managers who only want the ledger.
+
+---
+
+## 37. Fair play, two-phone games and Mess Thief (4 December 2026)
+
+- **Why:** the audit found that points could be farmed (a bot match or a lone phone paid +25), any member could move both chess sides, and a one-phone Hand Cricket showed the batter's number to the bowler. Dice Duel was a pass-and-play game with no real opponent, so it was removed.
+- **What changed:** migration 016 (see §10 item 16), chess seats, server-run Hand Cricket, and Mess Thief (চোর-পুলিশ), a 5–7 player hidden-role game in which every member plays on their own phone. The Arena lobby leads with Mess Thief, then Chess, Cricket and Ludo, and shows the fair-play rule with the wins left today.
+- **Feel:** haptics (`buzz`) and the `WinBurst` celebration in every game. Mess Thief has a tap-to-reveal role card (so a neighbour cannot glance at it), a police notebook, a night/day table, a story log, and a host "move on" button after 90 s.
+- **Demo:** the other demo members play Mess Thief and the second cricket seat as bots, and keep playing to the end if the demo player is knocked out. Demo payouts follow the same two-humans and five-a-day rules.
+- **Verified:** typecheck, lint, 143 tests, audit and build pass. The demo was played in the browser at 360 px and on desktop, in English and Bangla, light and dark: a full Mess Thief game, a two-phone cricket match, and the chess side lock. 016 was verified on PGlite only; run it on staging before production.

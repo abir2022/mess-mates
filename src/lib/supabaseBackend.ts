@@ -51,8 +51,23 @@ import type {
 } from './backend'
 import { GamesMigrationError, MigrationError } from './backend'
 import type { LudoState } from './games/ludo'
+import type { ThiefSecret } from './games/thief'
 
 type Row = Record<string, unknown>
+
+/** True when PostgREST says the RPC does not exist yet (migration not run). */
+function missingFunction(message: string): boolean {
+  return /function|schema cache|does not exist|could not find/i.test(message)
+}
+
+/** A game_rooms row from an RPC, with `state_json` renamed the way the app reads it. */
+function roomFromRow(data: unknown): GameRoom {
+  const room = (data ?? {}) as Record<string, unknown>
+  return {
+    ...(room as unknown as GameRoom),
+    state: (room.state_json as Record<string, unknown> | undefined) ?? {},
+  }
+}
 
 function unwrap<T>(data: unknown, error: { message: string } | null): T {
   if (error) throw new Error(error.message)
@@ -1017,6 +1032,58 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       const payload = (data ?? null) as { banner?: string; emblem?: string } | null
       if (!payload?.banner || !payload?.emblem) return null
       return { banner: payload.banner, emblem: payload.emblem }
+    },
+
+    // ---- Fair play and Mess Thief (016) ---------------------------------
+    async createCricket(seats) {
+      const { data, error } = await supabase.rpc('cricket_create', { p_seats: seats })
+      if (error) {
+        if (missingFunction(error.message)) return null
+        throw new Error(error.message)
+      }
+      return roomFromRow(data)
+    },
+
+    async pickCricket(roomId, value) {
+      const { error } = await supabase.rpc('cricket_pick', { p_room: roomId, p_value: value })
+      if (error) throw new Error(error.message)
+    },
+
+    async createThief(players) {
+      const { data, error } = await supabase.rpc('thief_create', { p_players: players })
+      if (error) {
+        if (missingFunction(error.message)) return null
+        throw new Error(error.message)
+      }
+      return roomFromRow(data)
+    },
+
+    async thiefMe(roomId) {
+      const { data, error } = await supabase.rpc('thief_me', { p_room: roomId })
+      if (error) throw new Error(error.message)
+      const row = (data ?? {}) as Partial<ThiefSecret>
+      return {
+        role: row.role ?? 'mate',
+        partners: Array.isArray(row.partners) ? row.partners : [],
+        checks: Array.isArray(row.checks) ? row.checks : [],
+        target: row.target ?? null,
+      }
+    },
+
+    async thiefAct(roomId, target) {
+      const { error } = await supabase.rpc('thief_act', { p_room: roomId, p_target: target })
+      if (error) throw new Error(error.message)
+    },
+
+    async thiefAdvance(roomId) {
+      const { error } = await supabase.rpc('thief_advance', { p_room: roomId })
+      if (error) throw new Error(error.message)
+    },
+
+    async gameWinsLeft() {
+      const { data, error } = await supabase.rpc('game_wins_left')
+      if (error) return null
+      return typeof data === 'number' ? data : null
     },
 
     // ---- Mess-vs-mess challenges (012) ----------------------------------

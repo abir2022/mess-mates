@@ -8,6 +8,8 @@ import { timeAgo } from '../lib/format'
 import { START_FEN } from '../lib/chess'
 import { memberName } from '../lib/ledger'
 import { useI18n } from '../lib/i18n'
+import { buzz } from '../lib/haptics'
+import { WinBurst } from './game/WinBurst'
 
 export { START_FEN }
 
@@ -47,7 +49,13 @@ export function ChessGame({ room }: { room: GameRoom }) {
     (room.state.lastMove as { from: string; to: string } | null) ?? null,
   )
   const [selected, setSelected] = useState<Square | null>(null)
-  const [flipped, setFlipped] = useState(false)
+  // A board with named players locks each side to its owner; Black sees the
+  // board from their own side. Older boards have no players and stay open.
+  const players = (room.state.players ?? null) as { w?: string | null; b?: string | null } | null
+  const myColor: 'w' | 'b' | null = players && user ? (players.w === user.id ? 'w' : players.b === user.id ? 'b' : null) : null
+  // Every write keeps the seats: the database refuses a board whose players change.
+  const seatState = players ? { players } : {}
+  const [flipped, setFlipped] = useState(myColor === 'b')
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -88,6 +96,7 @@ export function ChessGame({ room }: { room: GameRoom }) {
       }
     })()
     if (!move) return
+    buzz(game.isCheckmate() ? 'win' : move.captured || game.inCheck() ? 'strong' : 'tap')
     setError(null)
     const nextFen = game.fen()
     const nextHistory = [...history, move.san]
@@ -101,7 +110,7 @@ export function ChessGame({ room }: { room: GameRoom }) {
 
     const ok = await run(async () => {
       await backend.updateGame(room.id, {
-        state: { fen: nextFen, history: nextHistory, lastMove: { from: move.from, to: move.to } },
+        state: { ...seatState, fen: nextFen, history: nextHistory, lastMove: { from: move.from, to: move.to } },
         status: isOver ? 'finished' : 'active',
         ...(isMate ? { winnerUserId: user.id } : {}),
       })
@@ -112,6 +121,8 @@ export function ChessGame({ room }: { room: GameRoom }) {
 
   const onSquare = (square: Square) => {
     if (finished || room.status === 'finished') return
+    // On a two-player board only the side to move may touch the pieces.
+    if (players && myColor !== turn) return
     if (selected) {
       if (square === selected) {
         setSelected(null)
@@ -130,7 +141,7 @@ export function ChessGame({ room }: { room: GameRoom }) {
   const reset = () =>
     run(async () => {
       await backend.updateGame(room.id, {
-        state: { fen: START_FEN, history: [], lastMove: null },
+        state: { ...seatState, fen: START_FEN, history: [], lastMove: null },
         status: 'active',
         winnerUserId: null,
       })
@@ -193,7 +204,15 @@ export function ChessGame({ room }: { room: GameRoom }) {
           >
             {glyphs.k}
           </span>
-          <span className="text-sm font-extrabold">{color === 'w' ? t('chess.white') : t('chess.black')}</span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-extrabold">
+              {players?.[color] ? (nameOf(players[color] ?? null) ?? '') : color === 'w' ? t('chess.white') : t('chess.black')}
+              {players?.[color] === user.id ? ` ${t('dash.you')}` : ''}
+            </span>
+            {players?.[color] ? (
+              <span className="block text-xs font-semibold opacity-70">{color === 'w' ? t('chess.white') : t('chess.black')}</span>
+            ) : null}
+          </span>
           {active ? <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-flame-500" aria-hidden="true" /> : null}
         </span>
         <span className="flex min-w-0 items-center gap-1">
@@ -206,8 +225,11 @@ export function ChessGame({ room }: { room: GameRoom }) {
     )
   }
 
+  const iWon = Boolean(players && myColor && chess.isCheckmate() && turn !== myColor)
+
   return (
     <div className="space-y-3">
+      <WinBurst show={iWon} title={t('arena.youWin')} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Pill tone={finished ? 'gold' : chess.inCheck() ? 'danger' : 'brand'}>{statusText}</Pill>
@@ -220,7 +242,7 @@ export function ChessGame({ room }: { room: GameRoom }) {
           <Button size="sm" variant="ghost" onClick={() => refresh()}>
             <RefreshCw className="h-4 w-4" aria-hidden="true" /> {t('chess.sync')}
           </Button>
-          <Button size="sm" variant="ghost" onClick={reset} disabled={busy}>
+          <Button size="sm" variant="ghost" onClick={reset} disabled={busy || Boolean(players && !myColor)}>
             <RotateCcw className="h-4 w-4" aria-hidden="true" /> {t('chess.new')}
           </Button>
         </div>
@@ -286,7 +308,17 @@ export function ChessGame({ room }: { room: GameRoom }) {
         {playerBar(flipped ? 'b' : 'w')}
       </div>
 
-      <p className="text-sm text-ink-500 dark:text-ink-300">{t('chess.hotseat')}</p>
+      <p className="text-sm font-semibold text-ink-600 dark:text-ink-200" aria-live="polite">
+        {!players
+          ? t('chess.practice')
+          : finished
+            ? t('chess.over')
+            : !myColor
+              ? t('chess.watching')
+              : myColor === turn
+                ? t('chess.yourMove')
+                : t('chess.waitingFor', { name: nameOf(players[turn] ?? null) ?? '' })}
+      </p>
 
       {history.length ? (
         <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-lg bg-ink-50 p-2 font-mono text-xs text-ink-600 dark:bg-ink-800/60 dark:text-ink-200">

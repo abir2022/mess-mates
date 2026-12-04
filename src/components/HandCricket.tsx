@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Lock, RotateCcw, Trophy } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { GameRoomBar } from './GameRoomBar'
 import { Button, Pill } from './ui'
+import { WinBurst } from './game/WinBurst'
+import { buzz } from '../lib/haptics'
 import {
   botNumber,
   createHandCricket,
@@ -23,15 +25,32 @@ function readState(room: GameRoom, fallback: [string | null, string | null]): Ha
   return createHandCricket(fallback)
 }
 
-export function HandCricket({ room }: { room: GameRoom }) {
+type CricketRoomState = HandCricketState & { mode?: 'server'; picked?: boolean[] }
+
+export function HandCricket({ room, onOpenRoom }: { room: GameRoom; onOpenRoom?: (id: string) => void }) {
   const { ws, user, backend, run, busy, refresh } = useApp()
   const { t } = useI18n()
   const [pendingBatter, setPendingBatter] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const raw = room.state as unknown as CricketRoomState | null
+  const lastKey = raw?.last ? `${raw.turn}:${raw.innings?.[raw.turn]?.balls}:${raw.phase}` : ''
+  const seenKey = useRef(lastKey)
+
+  // A thump for an OUT, a tap for a six, the moment either phone's ball lands.
+  useEffect(() => {
+    if (!lastKey || seenKey.current === lastKey) return
+    seenKey.current = lastKey
+    if (raw?.last?.out) buzz('strong')
+    else if (raw?.last?.runs === 6) buzz('tap')
+  }, [lastKey, raw])
 
   if (!ws || !user) return null
 
-  const state = readState(room, [user.id, null])
+  const state = readState(room, [user.id, null]) as CricketRoomState
+  const server = state.mode === 'server'
+  const mySeat = state.seats.indexOf(user.id)
+  const picked = Array.isArray(state.picked) ? state.picked : [false, false]
+  const iPicked = server && mySeat >= 0 && Boolean(picked[mySeat])
   const batting = state.turn
   const bowling = 1 - batting
   const battingBot = state.seats[batting] === null
@@ -62,8 +81,19 @@ export function HandCricket({ room }: { room: GameRoom }) {
     if (!ok) setError(t('arena.syncFailed'))
   }
 
+  const pickOnServer = async (value: number) => {
+    setError(null)
+    buzz('tap')
+    const ok = await run(() => backend.pickCricket(room.id, value))
+    if (!ok) setError(t('arena.syncFailed'))
+  }
+
   const tap = (value: number) => {
     if (state.phase === 'finished') return
+    if (server) {
+      pickOnServer(value)
+      return
+    }
     if (battingBot) {
       // The bot bats, so this tap is the human bowler's number.
       commit(playBall(state, botNumber(), value))
@@ -77,8 +107,16 @@ export function HandCricket({ room }: { room: GameRoom }) {
     commit(playBall(state, pendingBatter, value))
   }
 
-  const restart = () =>
-    run(
+  const restart = async () => {
+    if (server) {
+      let next: GameRoom | null = null
+      const ok = await run(async () => {
+        next = await backend.createCricket(state.seats)
+      }, t('arena.newCricket'))
+      if (ok && next) onOpenRoom?.((next as GameRoom).id)
+      return
+    }
+    await run(
       () =>
         backend.updateGame(room.id, {
           state: createHandCricket(state.seats) as unknown as Record<string, unknown>,
@@ -87,8 +125,18 @@ export function HandCricket({ room }: { room: GameRoom }) {
         }),
       t('arena.newCricket'),
     )
+  }
 
-  const prompt = battingBot
+  const iBat = mySeat === batting
+  const prompt = server
+    ? mySeat < 0
+      ? t('cricket.watching')
+      : iPicked
+        ? t('cricket.waitingPick', { name: nameOf(1 - mySeat) })
+        : iBat
+          ? t('cricket.youBat')
+          : t('cricket.youBowl')
+    : battingBot
     ? t('arena.pickBowler')
     : pendingBatter === null
       ? t('arena.pickBatter')
@@ -205,6 +253,10 @@ export function HandCricket({ room }: { room: GameRoom }) {
         </div>
       ) : null}
 
+      {finished && winnerId === user.id && state.seats.filter(Boolean).length > 1 ? (
+        <WinBurst show title={t('arena.youWin')} />
+      ) : null}
+
       {finished ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-center dark:border-amber-700/40 dark:bg-amber-900/20">
           <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 dark:bg-amber-800/40 dark:text-amber-300">
@@ -220,7 +272,7 @@ export function HandCricket({ room }: { room: GameRoom }) {
                 ? t('arena.mateWins', { name: nameOf(state.winner ?? 0) })
                 : t('arena.cricketDraw')}
           </p>
-          <Button variant="secondary" className="mt-3 w-full" onClick={restart} disabled={busy}>
+          <Button variant="secondary" className="mt-3 w-full" onClick={restart} disabled={busy || (server && mySeat < 0)}>
             <RotateCcw className="h-4 w-4" /> {t('arena.newCricket')}
           </Button>
         </div>
@@ -228,7 +280,21 @@ export function HandCricket({ room }: { room: GameRoom }) {
         <>
           <div>
             <p className="text-base font-extrabold text-ink-900 dark:text-ink-100">{prompt}</p>
-            {pendingBatter !== null ? (
+            {server ? (
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-500 dark:text-ink-300">
+                {[0, 1].map((seat) => (
+                  <span
+                    key={seat}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${
+                      picked[seat] ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-200' : 'bg-ink-100 text-ink-600 dark:bg-ink-800 dark:text-ink-200'
+                    }`}
+                  >
+                    {picked[seat] ? <Lock className="h-3 w-3" aria-hidden="true" /> : null}
+                    {nameOf(seat)} · {picked[seat] ? t('cricket.pickedIn') : t('cricket.thinking')}
+                  </span>
+                ))}
+              </p>
+            ) : pendingBatter !== null ? (
               <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 dark:text-brand-300">
                 <Lock className="h-3.5 w-3.5" aria-hidden="true" /> {t('cricket.lockedIn')}
               </p>
@@ -242,18 +308,18 @@ export function HandCricket({ room }: { room: GameRoom }) {
                 key={value}
                 type="button"
                 onClick={() => tap(value)}
-                disabled={busy}
+                disabled={busy || (server && (mySeat < 0 || iPicked))}
                 aria-label={t('cricket.pick', { n: value })}
                 // The batter's pick stays hidden: the bowler is looking at the same screen.
                 className={`cricket-ball relative mx-auto flex aspect-square w-full max-w-[5.5rem] items-center justify-center text-3xl font-black transition active:scale-95 disabled:opacity-50 ${
-                  pendingBatter !== null ? 'cricket-ball-picked' : ''
+                  pendingBatter !== null || iPicked ? 'cricket-ball-picked' : ''
                 }`}
               >
                 {localDigits(value)}
               </button>
             ))}
           </div>
-          <p className="text-sm text-ink-500 dark:text-ink-300">{t('arena.cricketHint')}</p>
+          <p className="text-sm text-ink-500 dark:text-ink-300">{server ? t('cricket.serverHint') : t('arena.cricketHint')}</p>
         </>
       )}
 

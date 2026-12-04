@@ -50,6 +50,19 @@ import type {
 } from './backend'
 import { managerWinner, pollProgress, removalVerdict } from './governance'
 import { applyMove, createLudo, skipTurn, type LudoState } from './games/ludo'
+import { playBall, type HandCricketState } from './games/handCricket'
+import {
+  createThief,
+  dealThiefRoles,
+  pickProblem,
+  resolveThief,
+  THIEF_HURRY_AFTER,
+  THIEF_MAX_PLAYERS,
+  THIEF_MIN_PLAYERS,
+  type ThiefAction,
+  type ThiefRole,
+  type ThiefState,
+} from './games/thief'
 import { round2 } from './calc'
 import { monthLabelFor, todayISO } from './format'
 
@@ -89,6 +102,12 @@ interface DemoState {
   /** Platform owner console (migration 014). */
   announcements?: PlatformAnnouncement[]
   events?: PlatformEvent[]
+  /** Fair play (016): Dhaka dates of paid game wins, for the five-a-day cap. */
+  payouts?: string[]
+  /** Mess Thief secrets, kept out of the room the way the server keeps them. */
+  thief?: Record<string, { roles: Record<string, ThiefRole>; actions: ThiefAction[] }>
+  /** Hidden Hand Cricket picks per room and ball slot. */
+  cricketPicks?: Record<string, Record<string, number>>
 }
 
 const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 9)}`
@@ -675,6 +694,74 @@ function load(): DemoState {
 
 export function createDemoBackend(): Backend {
   const state = load()
+
+  /** Pays +25 guild points and +10 XP to the demo player, five wins a day at most. */
+  const payDemo = (room: GameRoom, winners: string[]): boolean => {
+    const today = todayISO()
+    state.payouts = state.payouts ?? []
+    if (state.payouts.filter((day) => day === today).length >= 5) return false
+    state.payouts.push(today)
+    state.mess.guild_points += 25
+    if (winners.includes(state.profile.id)) {
+      state.profile.xp_points += 10
+      const member = state.members.find((entry) => entry.user_id === state.profile.id)
+      if (member) member.profile = state.profile
+    }
+    room.points_awarded = true
+    syncLeaderboardRow()
+    return true
+  }
+
+  type ThiefSecretStore = { roles: Record<string, ThiefRole>; actions: ThiefAction[] }
+
+  /** Records one pick in the demo's secret ledger and marks the player as acted. */
+  const recordThief = (secret: ThiefSecretStore, game: ThiefState, user: string, pick: string | null): ThiefState => {
+    secret.actions = secret.actions.filter(
+      (action) => !(action.user === user && action.round === game.round && action.phase === game.phase),
+    )
+    secret.actions.push({ round: game.round, phase: game.phase as 'night' | 'day', user, target: pick, at: Date.now() })
+    return game.acted.includes(user) ? game : { ...game, acted: [...game.acted, user] }
+  }
+
+  /**
+   * The other demo members stand in for mates on their own phones. A thief
+   * steals from a random non-thief, the Police checks someone, Mates sleep; by
+   * day everyone votes at random. Once the demo player is out they keep playing
+   * to the end, so a knocked-out player still sees how it finishes.
+   */
+  const playThiefBots = (secret: ThiefSecretStore, start: ThiefState): ThiefState => {
+    const me = state.profile.id
+    let game = start
+    for (let guard = 0; guard < 40 && game.phase !== 'finished'; guard += 1) {
+      if (game.alive.includes(me) && !game.acted.includes(me)) break
+      for (const bot of game.alive) {
+        if (bot === me || game.acted.includes(bot)) continue
+        const role = secret.roles[bot]
+        const options = game.alive.filter(
+          (id) => id !== bot && !(game.phase === 'night' && role === 'thief' && secret.roles[id] === 'thief'),
+        )
+        const pick =
+          game.phase === 'night' && role === 'mate' ? null : (options[Math.floor(Math.random() * options.length)] ?? null)
+        game = recordThief(secret, game, bot, pick)
+      }
+      if (game.acted.length < game.alive.length) break
+      game = resolveThief(game, secret.roles, secret.actions)
+    }
+    return game
+  }
+
+  const settleThief = (room: GameRoom, game: ThiefState, roles: Record<string, ThiefRole>) => {
+    let next = game
+    if (next.phase === 'finished' && next.paid === undefined && next.winner) {
+      const winners = Object.keys(roles).filter((id) =>
+        next.winner === 'thieves' ? roles[id] === 'thief' : roles[id] !== 'thief',
+      )
+      next = { ...next, paid: payDemo(room, winners) }
+    }
+    room.state = next as unknown as Record<string, unknown>
+    room.status = next.phase === 'finished' ? 'finished' : 'active'
+    room.updated_at = new Date().toISOString()
+  }
 
   const persist = () => {
     try {
@@ -1424,12 +1511,10 @@ export function createDemoBackend(): Backend {
     async awardGame(roomId) {
       const room = state.games.find((game) => game.id === roomId)
       if (!room || room.points_awarded) return
-      room.points_awarded = true
-      state.mess.guild_points += 25
-      state.profile.xp_points += 10
-      const member = state.members.find((entry) => entry.user_id === state.profile.id)
-      if (member) member.profile = state.profile
-      syncLeaderboardRow()
+      // Same rule as the database: a practice board (no two named players) pays nothing.
+      const seats = (room.state.players ?? null) as { w?: string | null; b?: string | null } | null
+      if (!seats?.w || !seats?.b || seats.w === seats.b) return
+      payDemo(room, [state.profile.id])
       persist()
     },
 
@@ -1499,6 +1584,138 @@ export function createDemoBackend(): Backend {
         syncLeaderboardRow()
       }
       persist()
+    },
+
+    // ---- Fair play and Mess Thief (016) ----------------------------------
+    // The other demo members stand in for mates on their own phones: they pick
+    // at random as soon as the demo player has acted.
+
+    async createCricket(seats) {
+      if (!seats[0] && !seats[1]) throw new Error('Pick at least one player.')
+      if (seats[0] && seats[0] === seats[1]) throw new Error('Pick two different players.')
+      const room = await this.createGame('hand_cricket', {
+        version: 1,
+        mode: 'server',
+        seats,
+        innings: [
+          { batter: 0, runs: 0, balls: 0, out: false },
+          { batter: 1, runs: 0, balls: 0, out: false },
+        ],
+        turn: 0,
+        target: null,
+        ballsLimit: 18,
+        phase: 'playing',
+        last: null,
+        winner: null,
+        picked: [false, false],
+      })
+      return room
+    },
+
+    async pickCricket(roomId, value) {
+      const room = state.games.find((game) => game.id === roomId)
+      if (!room || room.game_type !== 'hand_cricket') throw new Error('That match does not exist.')
+      const match = room.state as unknown as HandCricketState & { picked?: boolean[] }
+      if (match.phase === 'finished') throw new Error('This match is over.')
+      const me = state.profile.id
+      const mySeat = match.seats.indexOf(me)
+      if (mySeat < 0) throw new Error('Only the two players can pick.')
+      const slot = `${match.turn}:${match.innings[match.turn].balls}`
+      state.cricketPicks = state.cricketPicks ?? {}
+      const picks = (state.cricketPicks[roomId] = state.cricketPicks[roomId] ?? {})
+      if (picks[`${slot}:${me}`]) throw new Error('You already picked for this ball.')
+      picks[`${slot}:${me}`] = value
+      // The other side answers at once, as a mate on another phone would.
+      const otherSeat = 1 - mySeat
+      const other = match.seats[otherSeat]
+      const otherPick = 1 + Math.floor(Math.random() * 6)
+      if (other) picks[`${slot}:${other}`] = otherPick
+      const batter = mySeat === match.turn ? value : otherPick
+      const bowler = mySeat === match.turn ? otherPick : value
+      const next = { ...playBall(match, batter, bowler), picked: [false, false] }
+      room.state = next as unknown as Record<string, unknown>
+      room.updated_at = new Date().toISOString()
+      if (next.phase === 'finished') {
+        room.status = 'finished'
+        room.winner_user_id = next.winner === null ? null : next.seats[next.winner]
+        const humans = new Set(next.seats.filter(Boolean)).size
+        if (humans >= 2 && room.winner_user_id === me) payDemo(room, [me])
+      }
+      persist()
+    },
+
+    async createThief(players) {
+      const me = state.profile.id
+      const unique = [...new Set(players)]
+      if (unique.length < THIEF_MIN_PLAYERS || unique.length > THIEF_MAX_PLAYERS) {
+        throw new Error('Mess Thief needs 5 to 7 players.')
+      }
+      if (!unique.includes(me)) throw new Error('Include yourself to host a game.')
+      const names = Object.fromEntries(
+        unique.map((id) => {
+          const member = state.members.find((entry) => entry.user_id === id)
+          return [id, member?.display_name?.trim() || member?.profile.full_name || 'Mate']
+        }),
+      )
+      const room = await this.createGame('thief', createThief(unique, names, me) as unknown as Record<string, unknown>)
+      state.thief = state.thief ?? {}
+      state.thief[room.id] = { roles: dealThiefRoles(unique), actions: [] }
+      persist()
+      return room
+    },
+
+    async thiefMe(roomId) {
+      const secret = state.thief?.[roomId]
+      const room = state.games.find((game) => game.id === roomId)
+      const me = state.profile.id
+      if (!secret || !room) throw new Error('That game does not exist.')
+      const role = secret.roles[me]
+      if (!role) throw new Error('You are not in this game.')
+      const game = room.state as unknown as ThiefState
+      const resolved = (action: ThiefAction) => action.round < game.round || game.phase !== 'night'
+      return {
+        role,
+        partners: role === 'thief' ? Object.keys(secret.roles).filter((id) => id !== me && secret.roles[id] === 'thief') : [],
+        checks:
+          role === 'police'
+            ? secret.actions
+                .filter((action) => action.user === me && action.phase === 'night' && action.target && resolved(action))
+                .map((action) => ({ round: action.round, target: action.target as string, thief: secret.roles[action.target as string] === 'thief' }))
+            : [],
+        target:
+          secret.actions.find((action) => action.user === me && action.round === game.round && action.phase === game.phase)
+            ?.target ?? null,
+      }
+    },
+
+    async thiefAct(roomId, target) {
+      const secret = state.thief?.[roomId]
+      const room = state.games.find((game) => game.id === roomId)
+      const me = state.profile.id
+      if (!secret || !room) throw new Error('That game does not exist.')
+      const game = room.state as unknown as ThiefState
+      const problem = pickProblem(game, secret.roles, me, target)
+      if (problem) throw new Error(problem)
+      settleThief(room, playThiefBots(secret, recordThief(secret, game, me, target)), secret.roles)
+      persist()
+    },
+
+    async thiefAdvance(roomId) {
+      const secret = state.thief?.[roomId]
+      const room = state.games.find((game) => game.id === roomId)
+      if (!secret || !room) throw new Error('That game does not exist.')
+      const game = room.state as unknown as ThiefState
+      if (game.host !== state.profile.id) throw new Error('Only the host can hurry the game along.')
+      if (Date.now() - new Date(game.phaseStartedAt).getTime() < THIEF_HURRY_AFTER * 1000) {
+        throw new Error('Give everyone a minute and a half first.')
+      }
+      settleThief(room, playThiefBots(secret, resolveThief(game, secret.roles, secret.actions)), secret.roles)
+      persist()
+    },
+
+    async gameWinsLeft() {
+      const today = todayISO()
+      return Math.max(0, 5 - (state.payouts ?? []).filter((day) => day === today).length)
     },
 
     // ---- Guild look votes (012) -----------------------------------------

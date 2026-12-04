@@ -4,6 +4,8 @@ import { useApp } from '../context/AppContext'
 import { GameRoomBar } from './GameRoomBar'
 import { Button, Pill } from './ui'
 import { Die } from './game/Die'
+import { WinBurst } from './game/WinBurst'
+import { buzz } from '../lib/haptics'
 import {
   applyMove,
   boardMap,
@@ -206,7 +208,19 @@ export function LudoGame({ room }: { room: GameRoom }) {
     }
   }, [error, finished, isBotTurn, ludo, pass, play, roll])
 
+  // Feel the die land, and get a nudge when the turn comes round to you.
+  const rolled = ludo.dice === null ? '' : `${ludo.seq}:${ludo.dice}`
+  useEffect(() => {
+    if (rolled) buzz(ludo.dice === 6 ? 'strong' : 'tap')
+  }, [rolled]) // eslint-disable-line react-hooks/exhaustive-deps
+  const myTurnNow = !finished && Boolean(user && ownerSeat === user.id)
+  useEffect(() => {
+    if (myTurnNow) buzz('turn')
+  }, [myTurnNow, ludo.turn])
+
   if (!ws || !user) return null
+
+  const humans = new Set(ludo.seats.filter(Boolean)).size
 
   const tokensAt = new Map<string, LudoToken[]>()
   for (const token of ludo.tokens) {
@@ -350,6 +364,8 @@ export function LudoGame({ room }: { room: GameRoom }) {
           })
         })}
       </div>
+
+      <WinBurst show={finished && winnerId === user.id && humans > 1} title={t('arena.youWin')} />
 
       {finished ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-center dark:border-amber-700/40 dark:bg-amber-900/20">

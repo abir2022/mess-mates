@@ -6,7 +6,7 @@ import { useI18n } from '../lib/i18n'
 
 /**
  * The little strip both new games share: room code, a status slot and a manual
- * sync. Chess and Dice Duel keep their own headers; this exists so Hand
+ * sync. Chess keeps its own header; this exists so Hand
  * Cricket and Ludo do not grow two copies of the same row.
  */
 export function GameRoomBar({

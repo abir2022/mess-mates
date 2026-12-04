@@ -27,6 +27,7 @@ import type {
   Workspace,
 } from './types'
 import type { LudoState } from './games/ludo'
+import type { ThiefSecret } from './games/thief'
 import { createDemoBackend } from './demo'
 import { createSupabaseBackend } from './supabaseBackend'
 import { outbox, type OutboxOp } from './outbox'
@@ -355,6 +356,24 @@ export interface Backend {
   passGame(roomId: string): Promise<LudoState | null>
   /** Records the winner and pays the guild points once, server-side. */
   finishGame(roomId: string, winnerUserId: string | null): Promise<void>
+  /**
+   * Opens a Hand Cricket match the server runs (migration 016): each player picks
+   * on their own phone and the pick stays hidden until both are in. A null seat
+   * is a bot. Returns null before 016; the caller falls back to one-phone play.
+   */
+  createCricket(seats: [string | null, string | null]): Promise<GameRoom | null>
+  /** Sends one hidden pick (1–6) for the current ball of a server match. */
+  pickCricket(roomId: string, value: number): Promise<void>
+  /** Mess Thief (চোর-পুলিশ, migration 016): 5–7 players. Null before 016. */
+  createThief(players: string[]): Promise<GameRoom | null>
+  /** The caller's own secret: role, fellow thieves, Police results. */
+  thiefMe(roomId: string): Promise<ThiefSecret>
+  /** Night pick or day vote; null skips (Mates at night, anyone by day). */
+  thiefAct(roomId: string, target: string | null): Promise<void>
+  /** Host only, after 90 s: settles a phase someone is stalling. */
+  thiefAdvance(roomId: string): Promise<void>
+  /** Paid game wins the mess has left today (5 a day), or null before 016. */
+  gameWinsLeft(): Promise<number | null>
   /**
    * Guild appearance votes (migration 012). Any active member can open a vote,
    * vote once, and apply the winning look after it closes with quorum. A null
