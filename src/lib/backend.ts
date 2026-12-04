@@ -419,6 +419,17 @@ export interface Backend {
   createChallenge(input: { inviteCode: string; team: string[] }): Promise<void>
   acceptChallenge(id: string, team: string[]): Promise<void>
   declineChallenge(id: string): Promise<void>
+  /**
+   * Challenge codes (migration 019): open a challenge with no rival yet and get
+   * a single-use code that lasts 24 hours. Throws `MigrationError(19)` when the
+   * database has no 019, so the screen can fall back to `createChallenge`.
+   */
+  openChallengeCode(team: string[]): Promise<MessChallenge>
+  /** Who sent a code, and how long is left, before accepting. */
+  peekChallenge(code: string): Promise<MessChallenge>
+  /** Accept a rival's code with two of your own mates; opens the shared board. */
+  acceptChallengeCode(code: string, team: string[]): Promise<MessChallenge>
+  cancelChallenge(id: string): Promise<void>
   awardGame(roomId: string): Promise<void>
   createCycle(monthLabel: string): Promise<void>
   setCycleStatus(cycleId: string, status: 'open' | 'closed'): Promise<void>

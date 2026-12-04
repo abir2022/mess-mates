@@ -8,7 +8,7 @@ import { memberAvatar, memberName } from '../../lib/ledger'
 import type { GameLobby, MessMember } from '../../lib/types'
 import { LOBBY_TITLE, lobbyLink, lobbyUsesBots, type LobbyGame } from '../../lib/games/lobby'
 
-function MemberPicker({
+export function MemberPicker({
   members,
   picked,
   onToggle,

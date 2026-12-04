@@ -71,6 +71,25 @@ function roomFromRow(data: unknown): GameRoom {
   }
 }
 
+function toChallenge(row: Record<string, unknown>): MessChallenge {
+  return {
+    id: String(row.id),
+    code: String(row.code ?? ''),
+    game_type: 'ludo',
+    status: (row.status as MessChallenge['status']) ?? 'open',
+    challenger_mess_id: String(row.challenger_mess_id ?? ''),
+    challenger_mess_name: String(row.challenger_mess_name ?? 'Challenger'),
+    challenger_team: (row.challenger_team as MessChallenge['challenger_team']) ?? [],
+    opponent_mess_id: row.opponent_mess_id ? String(row.opponent_mess_id) : null,
+    opponent_mess_name: row.opponent_mess_name ? String(row.opponent_mess_name) : null,
+    opponent_team: (row.opponent_team as MessChallenge['opponent_team']) ?? [],
+    room: row.room ? ({ ...(row.room as Record<string, unknown>) } as unknown as GameRoom) : null,
+    created_by: String(row.created_by ?? ''),
+    created_at: String(row.created_at ?? ''),
+    expires_at: row.expires_at ? String(row.expires_at) : null,
+  }
+}
+
 function unwrap<T>(data: unknown, error: { message: string } | null): T {
   if (error) throw new Error(error.message)
   return data as T
@@ -225,7 +244,7 @@ export function createSupabaseBackend(url: string, key: string): Backend {
     // Lobby tables (018) get their own channel, so a project that has not run
     // 018 yet cannot break the workspace's live updates.
     const lobbyChannel = supabase.channel('messguild-lobbies')
-    for (const table of ['game_lobbies', 'game_invites']) {
+    for (const table of ['game_lobbies', 'game_invites', 'mess_challenges']) {
       lobbyChannel.on('postgres_changes', { event: '*', schema: 'public', table }, (payload) => {
         const event = payload as unknown as { eventType?: LiveChange['eventType']; new?: Record<string, unknown>; old?: Record<string, unknown> }
         onChange({ table, eventType: event.eventType ?? 'UPDATE', row: event.new ?? null, oldRow: event.old ?? null })
@@ -1193,21 +1212,7 @@ export function createSupabaseBackend(url: string, key: string): Backend {
         if (/function|schema cache|does not exist|could not find/i.test(error.message)) return null
         throw new Error(error.message)
       }
-      return ((data ?? []) as Record<string, unknown>[]).map((row) => ({
-        id: String(row.id),
-        code: String(row.code ?? ''),
-        game_type: 'ludo',
-        status: (row.status as MessChallenge['status']) ?? 'open',
-        challenger_mess_id: String(row.challenger_mess_id ?? ''),
-        challenger_mess_name: String(row.challenger_mess_name ?? 'Challenger'),
-        challenger_team: (row.challenger_team as MessChallenge['challenger_team']) ?? [],
-        opponent_mess_id: String(row.opponent_mess_id ?? ''),
-        opponent_mess_name: String(row.opponent_mess_name ?? 'Rival'),
-        opponent_team: (row.opponent_team as MessChallenge['opponent_team']) ?? [],
-        room: row.room ? ({ ...(row.room as Record<string, unknown>) } as unknown as GameRoom) : null,
-        created_by: String(row.created_by ?? ''),
-        created_at: String(row.created_at ?? ''),
-      }))
+      return ((data ?? []) as Record<string, unknown>[]).map(toChallenge)
     },
 
     async createChallenge({ inviteCode, team }) {
@@ -1241,6 +1246,48 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       if (/function|schema cache|does not exist|could not find/i.test(error.message)) {
         throw new MigrationError(12)
       }
+      throw new Error(error.message)
+    },
+
+    // ---- Challenge codes (019) ------------------------------------------
+
+    async openChallengeCode(team) {
+      const ctx = await requireContext()
+      const { data, error } = await supabase.rpc('challenge_open', { p_mess: ctx.messId, p_team: team })
+      if (error) {
+        if (missingFunction(error.message)) throw new MigrationError(19)
+        throw new Error(error.message)
+      }
+      return toChallenge(data as Record<string, unknown>)
+    },
+
+    async peekChallenge(code) {
+      const { data, error } = await supabase.rpc('challenge_peek', { p_code: code.trim() })
+      if (error) {
+        if (missingFunction(error.message)) throw new MigrationError(19)
+        throw new Error(error.message)
+      }
+      return toChallenge(data as Record<string, unknown>)
+    },
+
+    async acceptChallengeCode(code, team) {
+      const ctx = await requireContext()
+      const { data, error } = await supabase.rpc('challenge_accept_code', {
+        p_code: code.trim(),
+        p_mess: ctx.messId,
+        p_team: team,
+      })
+      if (error) {
+        if (missingFunction(error.message)) throw new MigrationError(19)
+        throw new Error(error.message)
+      }
+      return toChallenge(data as Record<string, unknown>)
+    },
+
+    async cancelChallenge(id) {
+      const { error } = await supabase.rpc('challenge_cancel', { p_challenge: id })
+      if (!error) return
+      if (missingFunction(error.message)) throw new MigrationError(19)
       throw new Error(error.message)
     },
 

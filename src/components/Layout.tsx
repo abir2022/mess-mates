@@ -30,6 +30,7 @@ import { ThemeToggle } from './ThemeToggle'
 import { StandingPlanAutoApply } from './StandingPlan'
 import { LogoMark } from './LogoMark'
 import { InviteBell } from './InviteBell'
+import { ChallengeWatcher } from './ChallengeWatcher'
 import { usePendingInvites } from '../lib/games/lobby'
 import { Tutorial } from './Tutorial'
 import { CAST_IMG, tourForPath, type TourId } from '../lib/tour'
@@ -287,6 +288,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </header>
 
         <main className="app-main mx-auto w-full min-w-0 max-w-6xl flex-1 px-3.5 pt-4 sm:px-5 md:px-8 md:pt-8 lg:px-10">
+          <ChallengeWatcher />
           {updateReady ? (
             <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-600 px-3 py-2 text-xs font-semibold text-white">
               <span className="inline-flex items-center gap-1.5">

@@ -69,6 +69,10 @@ import {
 import { round2 } from './calc'
 import { monthLabelFor, todayISO } from './format'
 
+/** Mess-vs-mess code that the demo's rival mess has open. */
+export const DEMO_RIVAL_CODE = 'RVAL42'
+const DEMO_RIVAL_DELAY = 8000
+
 const STORAGE_KEY = 'messguild.demo.v1'
 const DEMO_MONTH = monthLabelFor(new Date())
 
@@ -771,6 +775,83 @@ export function createDemoBackend(): Backend {
 
   let liveListener: ((change: LiveChange) => void) | null = null
   const ping = (table: string) => liveListener?.({ table, eventType: 'UPDATE', row: null, oldRow: null })
+
+  // ---- Demo helpers for challenge codes (019) ----
+  const checkDemoTeam = (team: string[]) => {
+    if (team.length !== 2 || new Set(team).size !== 2) throw new Error('Pick exactly two different mates for your team.')
+    const active = state.members.filter((member) => member.status === 'active' && member.mess_id === state.mess.id)
+    if (team.some((id) => !active.some((member) => member.user_id === id))) {
+      throw new Error('Every player on your team must be an active member of your own mess.')
+    }
+  }
+  const demoMateName = (id: string) => {
+    const member = state.members.find((entry) => entry.user_id === id)
+    return member?.display_name?.trim() || member?.profile.full_name || 'Mate'
+  }
+  const demoRival = () => {
+    const row = state.leaderboard.find((entry) => entry.id !== state.mess.id)
+    const id = row?.id ?? 'mess-rival'
+    return {
+      id,
+      name: row?.name ?? 'Rival Mess',
+      players: [
+        { user_id: `${id}-1`, name: 'Rival captain' },
+        { user_id: `${id}-2`, name: 'Rival mate' },
+      ],
+    }
+  }
+  const demoChallengeCode = () => {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    let code = ''
+    for (let i = 0; i < 6; i += 1) code += alphabet[Math.floor(Math.random() * alphabet.length)]
+    return code
+  }
+  const demoChallengeRoom = (
+    challengeId: string,
+    seats: (string | null)[],
+    players: { user_id: string; name: string }[],
+    opponentMessId: string,
+  ): GameRoom => {
+    const look = {
+      ...createLudo(seats),
+      challengeId,
+      opponentMessId,
+      rosters: Object.fromEntries(players.map((player) => [player.user_id, player.name])),
+    }
+    const room: GameRoom = {
+      id: uid('game'),
+      mess_id: state.mess.id,
+      game_type: 'ludo',
+      code: demoChallengeCode(),
+      state: look as unknown as Record<string, unknown>,
+      status: 'active',
+      winner_user_id: null,
+      points_awarded: false,
+      created_by: state.profile.id,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }
+    state.games.unshift(room)
+    return room
+  }
+  /** The demo rival takes up any of your codes a few seconds after you open it. */
+  const rivalAcceptsWaitingCodes = () => {
+    let changed = false
+    for (const challenge of state.challenges ?? []) {
+      if (challenge.status !== 'open' || challenge.opponent_mess_id || challenge.challenger_mess_id !== state.mess.id) continue
+      if (Date.now() - Date.parse(challenge.created_at) < DEMO_RIVAL_DELAY) continue
+      if (challenge.expires_at && Date.parse(challenge.expires_at) <= Date.now()) continue
+      const rival = demoRival()
+      const team = challenge.challenger_team.map((player) => player.user_id)
+      challenge.opponent_mess_id = rival.id
+      challenge.opponent_mess_name = rival.name
+      challenge.opponent_team = rival.players
+      challenge.status = 'active'
+      challenge.room = demoChallengeRoom(challenge.id, [team[0], null, team[1], null], [...challenge.challenger_team, ...rival.players], rival.id)
+      changed = true
+    }
+    if (changed) persist()
+  }
 
   const lobbySize = (game: GameLobby['game_type'], mode: GameLobby['mode']) =>
     game === 'ludo' ? (mode === 'duo' ? [2, 1] : [4, 1]) : game === 'thief' ? [7, 5] : game === 'chess' ? [2, 2] : [2, 1]
@@ -2013,12 +2094,20 @@ export function createDemoBackend(): Backend {
     // ---- Mess-vs-mess challenges (012) ----------------------------------
 
     async listChallenges() {
-      return (state.challenges ?? []).map((challenge) => ({
-        ...challenge,
-        room: challenge.room
-          ? (state.games.find((room) => room.id === challenge.room?.id) ?? challenge.room)
-          : null,
-      }))
+      rivalAcceptsWaitingCodes()
+      return (state.challenges ?? [])
+        .filter((challenge) => challenge.challenger_mess_id === state.mess.id || challenge.opponent_mess_id === state.mess.id)
+        .filter((challenge) => challenge.status !== 'cancelled' && challenge.status !== 'declined')
+        .map((challenge) => ({
+          ...challenge,
+          status:
+            challenge.status === 'open' && challenge.expires_at && Date.parse(challenge.expires_at) <= Date.now()
+              ? ('expired' as const)
+              : challenge.status,
+          room: challenge.room
+            ? (state.games.find((room) => room.id === challenge.room?.id) ?? challenge.room)
+            : null,
+        }))
     },
 
     async createChallenge({ inviteCode, team }) {
@@ -2085,6 +2174,7 @@ export function createDemoBackend(): Backend {
         room,
         created_by: state.profile.id,
         created_at: new Date().toISOString(),
+        expires_at: null,
       })
       persist()
     },
@@ -2106,6 +2196,109 @@ export function createDemoBackend(): Backend {
       if (!challenge) throw new Error('That challenge does not exist.')
       challenge.status = 'declined'
       persist()
+    },
+
+    // ---- Challenge codes (019) ------------------------------------------
+    // The demo has one other mess. A code you open is accepted by it a few
+    // seconds later; the rival's own code is DEMO_RIVAL_CODE.
+
+    async openChallengeCode(team: string[]) {
+      checkDemoTeam(team)
+      const waiting = (state.challenges ?? []).filter(
+        (entry) => entry.challenger_mess_id === state.mess.id && entry.status === 'open' && entry.expires_at && Date.parse(entry.expires_at) > Date.now(),
+      )
+      if (waiting.length >= 3) throw new Error('Your mess already has three challenges waiting. Cancel one first.')
+      const challenge: MessChallenge = {
+        id: uid('challenge'),
+        code: demoChallengeCode(),
+        game_type: 'ludo',
+        status: 'open',
+        challenger_mess_id: state.mess.id,
+        challenger_mess_name: state.mess.name,
+        challenger_team: team.map((id) => ({ user_id: id, name: demoMateName(id) })),
+        opponent_mess_id: null,
+        opponent_mess_name: null,
+        opponent_team: [],
+        room: null,
+        created_by: state.profile.id,
+        created_at: new Date().toISOString(),
+        expires_at: new Date(Date.now() + 24 * 3600_000).toISOString(),
+      }
+      state.challenges = [challenge, ...(state.challenges ?? [])]
+      persist()
+      window.setTimeout(() => ping('mess_challenges'), DEMO_RIVAL_DELAY + 300)
+      return challenge
+    },
+
+    async peekChallenge(code: string) {
+      const wanted = code.trim().toUpperCase()
+      const own = (state.challenges ?? []).find((entry) => entry.code === wanted)
+      if (own) return { ...own, status: own.status === 'open' && own.expires_at && Date.parse(own.expires_at) <= Date.now() ? 'expired' : own.status }
+      if (wanted !== DEMO_RIVAL_CODE) throw new Error('No challenge uses that code.')
+      const rival = demoRival()
+      return {
+        id: 'challenge-demo-rival',
+        code: DEMO_RIVAL_CODE,
+        game_type: 'ludo',
+        status: 'open',
+        challenger_mess_id: rival.id,
+        challenger_mess_name: rival.name,
+        challenger_team: rival.players,
+        opponent_mess_id: null,
+        opponent_mess_name: null,
+        opponent_team: [],
+        room: null,
+        created_by: '',
+        created_at: new Date().toISOString(),
+        expires_at: new Date(Date.now() + 20 * 3600_000).toISOString(),
+      }
+    },
+
+    async acceptChallengeCode(code: string, team: string[]) {
+      const wanted = code.trim().toUpperCase()
+      const known = (state.challenges ?? []).find((entry) => entry.code === wanted)
+      if (known) {
+        if (known.status === 'cancelled') throw new Error('The other mess cancelled this challenge.')
+        if (known.status !== 'open') throw new Error('This challenge code was already used.')
+        if (known.challenger_mess_id === state.mess.id) {
+          throw new Error("You cannot accept your own mess's challenge. Send the code to the rival mess.")
+        }
+      }
+      if (wanted !== DEMO_RIVAL_CODE) throw new Error('No challenge uses that code.')
+      checkDemoTeam(team)
+      const rival = demoRival()
+      const challengeId = uid('challenge')
+      const mine = team.map((id) => ({ user_id: id, name: demoMateName(id) }))
+      const room = demoChallengeRoom(challengeId, [null, team[0], null, team[1]], [...rival.players, ...mine], rival.id)
+      const challenge: MessChallenge = {
+        id: challengeId,
+        code: DEMO_RIVAL_CODE,
+        game_type: 'ludo',
+        status: 'active',
+        challenger_mess_id: rival.id,
+        challenger_mess_name: rival.name,
+        challenger_team: rival.players,
+        opponent_mess_id: state.mess.id,
+        opponent_mess_name: state.mess.name,
+        opponent_team: mine,
+        room,
+        created_by: '',
+        created_at: new Date().toISOString(),
+        expires_at: new Date(Date.now() + 20 * 3600_000).toISOString(),
+      }
+      state.challenges = [challenge, ...(state.challenges ?? [])]
+      persist()
+      ping('mess_challenges')
+      return challenge
+    },
+
+    async cancelChallenge(id: string) {
+      const challenge = (state.challenges ?? []).find((entry) => entry.id === id)
+      if (!challenge) throw new Error('That challenge does not exist.')
+      if (challenge.status !== 'open') throw new Error('That challenge is no longer waiting.')
+      challenge.status = 'cancelled'
+      persist()
+      ping('mess_challenges')
     },
 
     async createCycle(month: string) {

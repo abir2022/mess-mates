@@ -30,6 +30,8 @@ import { THIEF_MAX_PLAYERS, THIEF_MIN_PLAYERS } from '../lib/games/thief'
 import { groupRooms, roomClosedReason, roomPlayers, roomStarted } from '../lib/games/rooms'
 import { LobbyPanel, LobbySetup } from '../components/game/Lobby'
 import { LOBBY_TITLE, type LobbyGame } from '../lib/games/lobby'
+import { CHALLENGES_CHANGED, challengeStatus } from '../lib/games/challenge'
+import { ChallengeAccept, ChallengeCodeBox, ChallengeCountdown, ChallengeCreate } from '../components/game/MessChallenge'
 import type { GameRoom, GameType, MessChallenge, MessMember } from '../lib/types'
 import { pollProgress } from '../lib/governance'
 import { GameCover } from '../components/game/GameCovers'
@@ -54,7 +56,8 @@ type ArenaTab = 'polls' | 'games' | 'guild'
 export function Arena() {
   // A shared join link, the bell or `?tab=games` land on the Games tab.
   const [search] = useSearchParams()
-  const wantsGames = search.has('join') || search.has('lobby') || search.get('tab') === 'games'
+  const wantsGames =
+    search.has('join') || search.has('lobby') || search.has('challenge') || search.has('battle') || search.get('tab') === 'games'
   const [tab, setTab] = useState<ArenaTab>(wantsGames ? 'games' : 'polls')
   useEffect(() => {
     if (wantsGames) setTab('games')
@@ -396,6 +399,11 @@ function GamesTab() {
   const [accepting, setAccepting] = useState<MessChallenge | null>(null)
   const [acceptTeam, setAcceptTeam] = useState<string[]>([])
   const [challengeRoom, setChallengeRoom] = useState<GameRoom | null>(null)
+  // Challenge codes (019): `legacyChallenge` flips on when the database has no
+  // 019, bringing back the old "type the rival's join code" form.
+  const [legacyChallenge, setLegacyChallenge] = useState(false)
+  const [acceptCode, setAcceptCode] = useState<string | null>(null)
+  const [battleId, setBattleId] = useState<string | null>(null)
   const [leaving, setLeaving] = useState<GameRoom | null>(null)
   const [setupGame, setSetupGame] = useState<LobbyGame | null>(null)
   const [lobbyId, setLobbyId] = useState<string | null>(null)
@@ -491,7 +499,44 @@ function GamesTab() {
 
   useEffect(() => {
     void loadChallenges()
+    const onChange = () => void loadChallenges()
+    window.addEventListener(CHALLENGES_CHANGED, onChange)
+    return () => window.removeEventListener(CHALLENGES_CHANGED, onChange)
   }, [loadChallenges])
+
+  // `?challenge=CODE` (a rival's link) opens the accept form; `?battle=ID`
+  // (the accepted banner) opens that board once the list has it.
+  const challengeParam = params.get('challenge')
+  const battleParam = params.get('battle')
+  useEffect(() => {
+    if (!challengeParam && !battleParam) return
+    const next = new URLSearchParams(params)
+    next.delete('challenge')
+    next.delete('battle')
+    setParams(next, { replace: true })
+    if (challengeParam) setAcceptCode(challengeParam)
+    if (battleParam) setBattleId(battleParam)
+    // Only when the link changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [challengeParam, battleParam])
+
+  const battleRetried = useRef(false)
+  useEffect(() => {
+    if (!battleId || !challenges) return
+    const found = challenges.find((entry) => entry.id === battleId)
+    if (found?.room) {
+      setBattleId(null)
+      setChallengeRoom(found.room)
+      return
+    }
+    // The list may predate the accept: fetch once more, then give up quietly.
+    if (battleRetried.current) {
+      setBattleId(null)
+      return
+    }
+    battleRetried.current = true
+    void loadChallenges()
+  }, [battleId, challenges, loadChallenges])
 
   // Paid wins left today; refreshed whenever a room changes (a win spends one).
   const gamesVersion = ws?.games.map((game) => `${game.id}:${game.points_awarded}`).join('|') ?? ''
@@ -745,6 +790,11 @@ function GamesTab() {
     if (ok) await loadChallenges()
   }
 
+  const cancelChallengeNow = async (challenge: MessChallenge) => {
+    const ok = await run(() => backend.cancelChallenge(challenge.id), t('challenge.cancelled'))
+    if (ok) await loadChallenges()
+  }
+
   const openChallengeRoom = async (challenge: MessChallenge) => {
     const fresh = await backend.listChallenges().catch(() => null)
     const current = fresh?.find((entry) => entry.id === challenge.id)
@@ -963,9 +1013,14 @@ function GamesTab() {
           </p>
           <p className="mt-0.5 text-sm text-ink-500">{t('arena.challengeBody')}</p>
         </div>
-        <Button size="sm" variant="gold" onClick={openChallenge} className="sm:w-auto w-full">
-          <Sparkles className="h-3.5 w-3.5" /> {t('arena.unlockChallenge')}
-        </Button>
+        <div className="flex w-full gap-2 sm:w-auto">
+          <Button size="sm" variant="secondary" onClick={() => setAcceptCode('')} className="flex-1 sm:flex-none">
+            {t('challenge.enterCode')}
+          </Button>
+          <Button size="sm" variant="gold" onClick={openChallenge} className="flex-1 sm:flex-none">
+            <Sparkles className="h-3.5 w-3.5" /> {t('arena.unlockChallenge')}
+          </Button>
+        </div>
       </div>
 
       <div>
@@ -989,16 +1044,18 @@ function GamesTab() {
           </div>
         ) : (
           <div className="hud-panel divide-y divide-ink-100">
-            {challenges.map((challenge) => {
+            {challenges.map((listed) => {
+              const challenge = { ...listed, status: challengeStatus(listed, now) }
               const iAmOpponent = challenge.opponent_mess_id === ws.mess.id
               const iAmChallenger = challenge.challenger_mess_id === ws.mess.id
+              const waitingCode = challenge.status === 'open' && iAmChallenger && !challenge.opponent_mess_id
               return (
                 <div key={challenge.id} className="space-y-2 p-3.5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-xs font-extrabold text-ink-900">
                         {challenge.challenger_mess_name}{' '}
-                        <span className="text-ink-300">vs</span> {challenge.opponent_mess_name}
+                        <span className="text-ink-300">vs</span> {challenge.opponent_mess_name ?? t('challenge.rivalPending')}
                       </p>
                       <p className="mt-0.5 text-xs text-ink-500">
                         <span className="font-bold text-ink-600">{t('arena.challenger')}:</span>{' '}
@@ -1027,11 +1084,27 @@ function GamesTab() {
                             ? t('arena.open')
                             : challenge.status === 'finished'
                               ? t('arena.scored')
-                              : t('arena.declined')}
+                              : challenge.status === 'expired'
+                                ? t('challenge.expired')
+                                : t('arena.declined')}
                       </Pill>
-                      <span className="font-mono text-xs text-ink-400">{challenge.code}</span>
+                      {waitingCode ? null : <span className="font-mono text-xs text-ink-400">{challenge.code}</span>}
                     </div>
                   </div>
+
+                  {waitingCode ? (
+                    <div className="space-y-2">
+                      <ChallengeCodeBox challenge={challenge} />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <ChallengeCountdown challenge={challenge} />
+                        {challenge.created_by === user.id || canManageGames ? (
+                          <Button size="sm" variant="secondary" onClick={() => void cancelChallengeNow(challenge)}>
+                            {t('challenge.cancel')}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : null}
 
                   <div className="flex flex-wrap items-center gap-2">
                     {challenge.status === 'active' && challenge.room ? (
@@ -1056,7 +1129,9 @@ function GamesTab() {
                       </>
                     ) : null}
                     {challenge.status === 'open' && iAmChallenger ? (
-                      <span className="text-xs font-semibold text-ink-400">{t('arena.challengeWaiting')}</span>
+                      <span className="text-xs font-semibold text-ink-400">
+                        {waitingCode ? t('challenge.waitingCode') : t('arena.challengeWaiting')}
+                      </span>
                     ) : null}
                   </div>
                 </div>
@@ -1434,7 +1509,41 @@ function GamesTab() {
       </Modal>
 
       <Modal
-        open={challengeOpen}
+        open={challengeOpen && !legacyChallenge}
+        onClose={() => setChallengeOpen(false)}
+        title={t('arena.challengeTitle')}
+        subtitle={t('arena.challengeSub')}
+      >
+        {challengeOpen && !legacyChallenge ? (
+          <ChallengeCreate
+            onDone={() => setChallengeOpen(false)}
+            onLegacy={() => setLegacyChallenge(true)}
+            onCreated={() => void loadChallenges()}
+          />
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={acceptCode !== null}
+        onClose={() => setAcceptCode(null)}
+        title={t('challenge.acceptTitle')}
+        subtitle={t('challenge.acceptSub')}
+      >
+        {acceptCode !== null ? (
+          <ChallengeAccept
+            initialCode={acceptCode}
+            onAccepted={(id) => {
+              setAcceptCode(null)
+              battleRetried.current = false
+              setBattleId(id)
+              void loadChallenges()
+            }}
+          />
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={challengeOpen && legacyChallenge}
         onClose={() => setChallengeOpen(false)}
         title={t('arena.challengeTitle')}
         subtitle={t('arena.challengeSub')}
@@ -1455,6 +1564,7 @@ function GamesTab() {
         }
       >
         <div className="space-y-3">
+          <p className="rounded-lg bg-ink-50 px-3 py-2 text-sm text-ink-600 dark:bg-ink-800">{t('challenge.legacyNote')}</p>
           <div>
             <label className="label">{t('arena.rivalCode')}</label>
             <input

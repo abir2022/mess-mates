@@ -352,7 +352,7 @@ export interface ChallengePlayer {
   name: string
 }
 
-export type ChallengeStatus = 'open' | 'active' | 'declined' | 'finished'
+export type ChallengeStatus = 'open' | 'active' | 'declined' | 'finished' | 'expired' | 'cancelled'
 
 /**
  * A cross-mess room. Both teams are stored server-side, and the accepting RPC
@@ -366,12 +366,15 @@ export interface MessChallenge {
   challenger_mess_id: string
   challenger_mess_name: string
   challenger_team: ChallengePlayer[]
-  opponent_mess_id: string
-  opponent_mess_name: string
+  /** Null while a challenge code (migration 019) waits for a rival. */
+  opponent_mess_id: string | null
+  opponent_mess_name: string | null
   opponent_team: ChallengePlayer[]
   room: GameRoom | null
   created_by: string
   created_at: string
+  /** 24 hours after opening (019); absent on a database without 019. */
+  expires_at: string | null
 }
 
 export interface LeaderboardRow {

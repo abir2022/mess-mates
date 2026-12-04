@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { getBackend, type Backend } from '../lib/backend'
 import { computeSettlement, type Settlement } from '../lib/calc'
+import { CHALLENGES_CHANGED } from '../lib/games/challenge'
 import { t } from '../lib/i18n'
 import { outbox } from '../lib/outbox'
 import { setErrorReporter } from '../lib/telemetry'
@@ -168,6 +169,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setWs((current) =>
           current ? { ...current, messages: merge<MessMessage>(current.messages, change) } : current,
         )
+        return
+      }
+      if (change.table === 'mess_challenges') {
+        // Challenges are not part of the workspace; their listeners reload them.
+        window.dispatchEvent(new CustomEvent(CHALLENGES_CHANGED))
         return
       }
       if (change.table === 'daily_meals') {
