@@ -470,6 +470,77 @@ export interface AdminOverview {
   events: PlatformEvent[]
 }
 
+/** Owner switches that apply to everyone (migration 021). */
+export interface AppSettings {
+  chat_enabled: boolean
+  games_enabled: boolean
+  challenges_enabled: boolean
+  notice: string
+  notice_tone: 'info' | 'warn'
+}
+
+export interface Restriction {
+  reason: string
+  until: string | null
+}
+
+/** What a suspension blocks for the signed-in member right now. */
+export interface Restrictions {
+  user: Restriction | null
+  mess: Restriction | null
+}
+
+export interface PlatformSuspension {
+  id: string
+  target_type: 'user' | 'mess'
+  target_id: string
+  target_name: string | null
+  reason: string
+  until: string | null
+  created_at: string
+}
+
+export interface AdminErrorGroup {
+  message: string
+  count: number
+  users: number
+  last_at: string
+  route: string
+  app_version: string
+}
+
+export interface AdminAuditEntry {
+  id: string
+  actor_name: string | null
+  action: string
+  target_type: string
+  target_id: string | null
+  summary: Record<string, unknown>
+  created_at: string
+}
+
+/** Owner console numbers, crash groups, audit log and suspensions (021). */
+export interface AdminInsights {
+  users_total: number
+  users_new_week: number
+  messes_total: number
+  messes_new_week: number
+  messes_active_week: number
+  messages_week: number
+  games_week: number
+  open_reports: number
+  errors_day: number
+  push_devices: number
+  suspended_users: number
+  suspended_messes: number
+  suspensions: PlatformSuspension[]
+  errors: AdminErrorGroup[]
+  audit: AdminAuditEntry[]
+}
+
+/** Things that send an instant push to the people involved. */
+export type PushEvent = 'invite' | 'challenge' | 'report'
+
 export interface Workspace {
   profile: Profile
   mess: Mess

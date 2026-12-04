@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Bell,
@@ -15,8 +15,11 @@ import { useApp } from '../context/AppContext'
 import { useI18n, type MessageKey } from '../lib/i18n'
 import { Button, Pill, SectionHeading } from '../components/ui'
 import { LogoLoader } from '../components/LogoMark'
+import { AuditPanel, InsightsPanel, SettingsPanel, SuspendDialog } from '../components/admin/OwnerPanels'
+import { activeSuspension } from '../lib/admin'
 import { shortDate, dhakaDate } from '../lib/format'
 import type {
+  AdminInsights,
   AdminMess,
   AdminOverview,
   AdminProRequest,
@@ -27,25 +30,35 @@ import type {
   PlatformEvent,
 } from '../lib/types'
 
-type Tab = 'announcements' | 'events' | 'messes' | 'reports' | 'pro' | 'users'
+type Tab = 'insights' | 'announcements' | 'events' | 'messes' | 'reports' | 'pro' | 'users' | 'audit' | 'settings'
 
 const TABS: { id: Tab; labelKey: MessageKey }[] = [
+  { id: 'insights', labelKey: 'owner.tab.insights' },
   { id: 'announcements', labelKey: 'admin.tab.announcements' },
   { id: 'events', labelKey: 'admin.tab.events' },
   { id: 'messes', labelKey: 'admin.tab.messes' },
   { id: 'reports', labelKey: 'admin.tab.reports' },
   { id: 'pro', labelKey: 'admin.tab.pro' },
   { id: 'users', labelKey: 'admin.tab.users' },
+  { id: 'audit', labelKey: 'owner.tab.audit' },
+  { id: 'settings', labelKey: 'owner.tab.settings' },
 ]
 
 export function Admin() {
-  const { backend } = useApp()
+  const { backend, run } = useApp()
   const { t } = useI18n()
+  const [params] = useSearchParams()
   const [overview, setOverview] = useState<AdminOverview | null>(null)
+  const [insights, setInsights] = useState<AdminInsights | null>(null)
+  const [suspending, setSuspending] = useState<{ type: 'user' | 'mess'; id: string; name: string } | null>(null)
+  const [now] = useState(() => Date.now())
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [tab, setTab] = useState<Tab>('announcements')
+  const [tab, setTab] = useState<Tab>(() => {
+    const wanted = params.get('tab')
+    return TABS.some((item) => item.id === wanted) ? (wanted as Tab) : 'insights'
+  })
 
   // Announcement form
   const [annTitle, setAnnTitle] = useState('')
@@ -69,7 +82,12 @@ export function Admin() {
     setLoading(true)
     setError(null)
     try {
-      setOverview(await backend.adminOverview())
+      const [nextOverview, nextInsights] = await Promise.all([
+        backend.adminOverview(),
+        backend.adminInsights().catch(() => null),
+      ])
+      setOverview(nextOverview)
+      setInsights(nextInsights)
     } catch (err) {
       setError(err instanceof Error ? err.message : t('admin.loadFailed'))
     } finally {
@@ -293,6 +311,24 @@ export function Admin() {
           </button>
         ))}
       </div>
+
+      {tab === 'insights' ? (
+        <InsightsPanel
+          insights={insights}
+          onLift={(entry) => void run(() => backend.adminLiftSuspension(entry.target_type, entry.target_id), t('owner.lifted')).then(load)}
+        />
+      ) : null}
+      {tab === 'audit' ? <AuditPanel insights={insights} /> : null}
+      {tab === 'settings' ? <SettingsPanel /> : null}
+
+      <SuspendDialog
+        target={suspending}
+        onClose={() => setSuspending(null)}
+        onDone={() => {
+          setSuspending(null)
+          void load()
+        }}
+      />
 
       {tab === 'announcements' ? (
         <section className="space-y-4">
@@ -534,6 +570,7 @@ export function Admin() {
                   ) : (
                     <Pill tone="neutral">{t('admin.messes.free')}</Pill>
                   )}
+                  {activeSuspension(insights?.suspensions, 'mess', mess.id, now) ? <Pill tone="danger">{t('owner.suspendedTag')}</Pill> : null}
                 </p>
                 <p className="mt-0.5 text-[11px] font-semibold text-ink-400">
                   {t('admin.messes.meta', {
@@ -566,6 +603,17 @@ export function Admin() {
                 >
                   {t('admin.revoke')}
                 </Button>
+                {insights ? (
+                  activeSuspension(insights.suspensions, 'mess', mess.id, now) ? (
+                    <Button size="sm" variant="secondary" onClick={() => void run(() => backend.adminLiftSuspension('mess', mess.id), t('owner.lifted')).then(load)}>
+                      {t('owner.lift')}
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="danger" onClick={() => setSuspending({ type: 'mess', id: mess.id, name: mess.name })}>
+                      {t('owner.suspend')}
+                    </Button>
+                  )
+                ) : null}
               </div>
             </div>
           ))}
@@ -611,7 +659,7 @@ export function Admin() {
                 })}
               </p>
               {report.status === 'open' ? (
-                <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex flex-wrap gap-2">
                   <Button
                     size="sm"
                     variant="danger"
@@ -628,6 +676,21 @@ export function Admin() {
                   >
                     {t('admin.reports.dismiss')}
                   </Button>
+                  {insights && report.target_user_id && !activeSuspension(insights.suspensions, 'user', report.target_user_id, now) ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        setSuspending({
+                          type: 'user',
+                          id: report.target_user_id ?? '',
+                          name: overview.users.find((entry) => entry.id === report.target_user_id)?.full_name ?? t('owner.kindUser'),
+                        })
+                      }
+                    >
+                      {t('owner.suspendAuthor')}
+                    </Button>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -701,19 +764,33 @@ export function Admin() {
                   {user.full_name}
                   {user.is_platform_admin ? <Pill tone="warn">{t('admin.users.owner')}</Pill> : null}
                   {user.deleted_at ? <Pill tone="danger">{t('admin.users.deleted')}</Pill> : null}
+                  {activeSuspension(insights?.suspensions, 'user', user.id, now) ? <Pill tone="danger">{t('owner.suspendedTag')}</Pill> : null}
                 </p>
                 <p className="mt-0.5 text-[11px] text-ink-400">
                   {user.email} · {t('admin.users.messCount', { count: user.mess_count })}
                 </p>
               </div>
-              <Button
-                size="sm"
-                variant={user.is_platform_admin ? 'secondary' : 'primary'}
-                disabled={busy === `own-${user.id}`}
-                onClick={() => void toggleOwner(user, !user.is_platform_admin)}
-              >
-                {t(user.is_platform_admin ? 'admin.revoke' : 'admin.users.makeOwner')}
-              </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant={user.is_platform_admin ? 'secondary' : 'primary'}
+                  disabled={busy === `own-${user.id}`}
+                  onClick={() => void toggleOwner(user, !user.is_platform_admin)}
+                >
+                  {t(user.is_platform_admin ? 'admin.revoke' : 'admin.users.makeOwner')}
+                </Button>
+                {insights && !user.is_platform_admin && !user.deleted_at ? (
+                  activeSuspension(insights.suspensions, 'user', user.id, now) ? (
+                    <Button size="sm" variant="secondary" onClick={() => void run(() => backend.adminLiftSuspension('user', user.id), t('owner.lifted')).then(load)}>
+                      {t('owner.lift')}
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="danger" onClick={() => setSuspending({ type: 'user', id: user.id, name: user.full_name })}>
+                      {t('owner.suspend')}
+                    </Button>
+                  )
+                ) : null}
+              </div>
             </div>
           ))}
         </section>

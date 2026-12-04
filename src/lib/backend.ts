@@ -1,5 +1,9 @@
 import type {
+  AdminInsights,
   AdminOverview,
+  AppSettings,
+  PushEvent,
+  Restrictions,
   BazarExpense,
   ClientError,
   ContentReport,
@@ -311,6 +315,22 @@ export interface Backend {
   /** Web Push is optional; without VAPID/function setup the feed still works. */
   sendAnnouncementPush(id: string): Promise<'sent' | 'unconfigured' | 'failed'>
   setMessPro(input: { messId: string; until: string | null; plan?: string; reference?: string }): Promise<void>
+  /** Owner switches and notice (021). Null before 021: everything is on. */
+  loadAppSettings(): Promise<AppSettings | null>
+  /** Suspensions that apply to you and your current mess. Null before 021. */
+  myRestrictions(): Promise<Restrictions | null>
+  /** Owner console extras (021). Null before 021. */
+  adminInsights(): Promise<AdminInsights | null>
+  adminSuspend(input: { type: 'user' | 'mess'; id: string; reason: string; days: number | null }): Promise<void>
+  adminLiftSuspension(type: 'user' | 'mess', id: string): Promise<void>
+  adminSaveSettings(settings: AppSettings): Promise<void>
+  /** Open reports across the platform; 0 for anyone who is not an owner. */
+  adminOpenReportCount(): Promise<number>
+  /**
+   * Asks the `send-push` function to tell the people involved, even when their
+   * app is closed. Best effort: never throws, and does nothing without push set up.
+   */
+  notifyPush(event: PushEvent, id: string): Promise<void>
   setMeal(input: MealInput): Promise<void>
   /**
    * Writes a whole day at once. Used by "copy previous day" so a five-member

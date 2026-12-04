@@ -1,8 +1,18 @@
 // send-push — Supabase Edge Function (Deno)
 //
-// Two modes:
+// Modes:
 //   { "mode": "message", "title": "...", "body": "...", "messId": "...", "userIds": [...] }
 //   { "mode": "reminders" }
+//   { "mode": "announcement", "announcementId": "..." }      (owner's JWT)
+//   { "mode": "event", "event": "invite" | "challenge" | "report", "id": "..." }
+//                                                            (any member's JWT)
+//
+// "event" is called by the app right after an invite, a challenge accept or a
+// report. The caller's JWT is checked and the rows are re-read here with the
+// service role, so a member can only notify the people their own action
+// involves: the mates they invited, both messes of a challenge they are in,
+// or the owners and mess managers for a report they just filed. Each person
+// gets one push per event (push_deliveries), so repeated calls are harmless.
 //
 // "reminders" looks at open cycles and sends at most one of each reminder per
 // person per Dhaka day: unlogged meals, tomorrow's bazar duty, and pending
@@ -118,6 +128,140 @@ Deno.serve(async (request) => {
         url: '/#/',
       })
       return json(result)
+    }
+
+    if (mode === 'event') {
+      const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim()
+      if (!token) return json({ error: 'Unauthorized' }, 401)
+      const { data: userData, error: userError } = await supabase.auth.getUser(token)
+      if (userError || !userData?.user) return json({ error: 'Unauthorized' }, 401)
+      const caller = userData.user.id
+      const event = payload.event as string | undefined
+      const id = payload.id as string | undefined
+      if (!id || !['invite', 'challenge', 'report'].includes(event ?? '')) {
+        return json({ error: 'event and id are required' }, 400)
+      }
+      const recent = new Date(Date.now() - 10 * 60_000).toISOString()
+      const nameOf = async (userId: string) => {
+        const { data } = await supabase.from('profiles').select('full_name').eq('id', userId).maybeSingle()
+        return ((data as { full_name?: string } | null)?.full_name ?? '').split(' ')[0] || 'A mate'
+      }
+      const messName = async (messId: string | null) => {
+        if (!messId) return 'A mess'
+        const { data } = await supabase.from('messes').select('name').eq('id', messId).maybeSingle()
+        return (data as { name?: string } | null)?.name ?? 'A mess'
+      }
+      const sends: { users: string[]; title: string; body: string; url: string }[] = []
+
+      if (event === 'invite') {
+        const { data: lobby } = await supabase.from('game_lobbies').select('id, game_type, status').eq('id', id).maybeSingle()
+        if (!lobby || (lobby as { status: string }).status !== 'open') return json({ sent: 0, skipped: 'lobby closed' })
+        const { data: invites } = await supabase
+          .from('game_invites')
+          .select('to_user')
+          .eq('lobby_id', id)
+          .eq('from_user', caller)
+          .eq('status', 'pending')
+          .gte('created_at', recent)
+        const users = (invites ?? []).map((row) => (row as { to_user: string }).to_user)
+        const games: Record<string, string> = { ludo: 'Ludo', hand_cricket: 'Hand Cricket', chess: 'Chess', thief: 'Mess Thief' }
+        sends.push({
+          users,
+          title: 'Game invite 🎲',
+          body: `${await nameOf(caller)} invited you to ${games[(lobby as { game_type: string }).game_type] ?? 'a game'}.`,
+          url: `/#/arena?lobby=${id}`,
+        })
+      } else if (event === 'challenge') {
+        const { data: row } = await supabase
+          .from('mess_challenges')
+          .select('id, status, challenger_mess_id, opponent_mess_id, updated_at')
+          .eq('id', id)
+          .maybeSingle()
+        const challenge = row as { status: string; challenger_mess_id: string; opponent_mess_id: string | null; updated_at: string } | null
+        if (!challenge || challenge.status !== 'active' || !challenge.opponent_mess_id || challenge.updated_at < recent) {
+          return json({ sent: 0, skipped: 'not a fresh accept' })
+        }
+        const messes = [challenge.challenger_mess_id, challenge.opponent_mess_id]
+        const { data: members } = await supabase
+          .from('mess_members')
+          .select('user_id, mess_id')
+          .eq('status', 'active')
+          .in('mess_id', messes)
+        const all = (members ?? []) as { user_id: string; mess_id: string }[]
+        if (!all.some((member) => member.user_id === caller)) return json({ error: 'Forbidden' }, 403)
+        sends.push({
+          users: [...new Set(all.map((member) => member.user_id))].filter((userId) => userId !== caller),
+          title: 'Mess battle on ⚔️',
+          body: `${await messName(challenge.challenger_mess_id)} vs ${await messName(challenge.opponent_mess_id)}: the board is open.`,
+          url: `/#/arena?battle=${id}`,
+        })
+      } else {
+        const { data: row } = await supabase
+          .from('content_reports')
+          .select('id, mess_id, reason')
+          .eq('reporter_id', caller)
+          .eq('target_id', id)
+          .eq('status', 'open')
+          .gte('created_at', recent)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+        const report = row as { id: string; mess_id: string; reason: string } | null
+        if (!report) return json({ sent: 0, skipped: 'no fresh report' })
+        const { data: owners } = await supabase.from('platform_admins').select('user_id')
+        const ownerIds = (owners ?? []).map((entry) => (entry as { user_id: string }).user_id).filter((userId) => userId !== caller)
+        const { data: managers } = await supabase
+          .from('mess_members')
+          .select('user_id')
+          .eq('mess_id', report.mess_id)
+          .eq('status', 'active')
+          .in('role', ['admin', 'manager'])
+        const managerIds = (managers ?? [])
+          .map((entry) => (entry as { user_id: string }).user_id)
+          .filter((userId) => userId !== caller && !ownerIds.includes(userId))
+        const body = `${await messName(report.mess_id)}: a ${report.reason} report is waiting.`
+        sends.push({ users: ownerIds, title: 'New report 🚩', body, url: '/#/admin' })
+        sends.push({ users: managerIds, title: 'New report 🚩', body, url: '/#/hub' })
+        payload.id = report.id
+      }
+
+      const kind = `${event}:${payload.id as string}`
+      const today = dhakaDay(0)
+      const totals = { sent: 0, failed: 0, removed: 0 }
+      for (const send of sends) {
+        if (!send.users.length) continue
+        const { data: already } = await supabase
+          .from('push_deliveries')
+          .select('user_id')
+          .eq('kind', kind)
+          .eq('sent_on', today)
+          .in('user_id', send.users)
+        const done = new Set((already ?? []).map((entry) => (entry as { user_id: string }).user_id))
+        const fresh = send.users.filter((userId) => !done.has(userId))
+        if (!fresh.length) continue
+        await supabase
+          .from('push_deliveries')
+          .upsert(fresh.map((userId) => ({ user_id: userId, kind, sent_on: today })), {
+            onConflict: 'user_id,kind,sent_on',
+            ignoreDuplicates: true,
+          })
+        const { data: subs, error: subError } = await supabase
+          .from('push_subscriptions')
+          .select('id, user_id, endpoint, p256dh, auth')
+          .in('user_id', fresh)
+          .limit(2000)
+        if (subError) throw subError
+        const result = await deliver(supabase, (subs ?? []) as Subscription[], {
+          title: send.title,
+          body: send.body,
+          url: send.url,
+          tag: kind,
+        })
+        totals.sent += result.sent
+        totals.failed += result.failed
+        totals.removed += result.removed
+      }
+      return json(totals)
     }
 
     const triggerSecret = Deno.env.get('PUSH_TRIGGER_SECRET') ?? ''
@@ -306,7 +450,7 @@ Deno.serve(async (request) => {
 async function deliver(
   supabase: ReturnType<typeof createClient>,
   subscriptions: Subscription[],
-  payload: { title: string; body: string; url: string },
+  payload: { title: string; body: string; url: string; tag?: string },
 ) {
   let sent = 0
   let failed = 0
@@ -317,7 +461,7 @@ async function deliver(
       try {
         await webpush.sendNotification(
           { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
-          JSON.stringify({ ...payload, tag: 'messguild-daily' }),
+          JSON.stringify({ ...payload, tag: payload.tag ?? 'messguild-daily' }),
           { TTL: 60 * 60 * 12 },
         )
         sent += 1

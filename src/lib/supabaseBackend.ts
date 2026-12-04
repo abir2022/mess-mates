@@ -1,6 +1,10 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type {
+  AdminInsights,
   AdminOverview,
+  AppSettings,
+  PushEvent,
+  Restrictions,
   BazarDuty,
   BazarExpense,
   JoinRequest,
@@ -147,6 +151,15 @@ export function createSupabaseBackend(url: string, key: string): Backend {
     throw new Error(insertError.message)
   }
 
+  /** Best-effort instant push (send-push `event` mode); never throws. */
+  async function pushEvent(event: PushEvent, id: string) {
+    try {
+      await supabase.functions.invoke('send-push', { body: { mode: 'event', event, id } })
+    } catch {
+      // Push is optional; the in-app lists and the bell still show it.
+    }
+  }
+
   async function requireContext() {
     if (context) return context
     const profile = await ensureProfile()
@@ -244,7 +257,7 @@ export function createSupabaseBackend(url: string, key: string): Backend {
     // Lobby tables (018) get their own channel, so a project that has not run
     // 018 yet cannot break the workspace's live updates.
     const lobbyChannel = supabase.channel('messguild-lobbies')
-    for (const table of ['game_lobbies', 'game_invites', 'mess_challenges']) {
+    for (const table of ['game_lobbies', 'game_invites', 'mess_challenges', 'app_settings']) {
       lobbyChannel.on('postgres_changes', { event: '*', schema: 'public', table }, (payload) => {
         const event = payload as unknown as { eventType?: LiveChange['eventType']; new?: Record<string, unknown>; old?: Record<string, unknown> }
         onChange({ table, eventType: event.eventType ?? 'UPDATE', row: event.new ?? null, oldRow: event.old ?? null })
@@ -620,6 +633,7 @@ export function createSupabaseBackend(url: string, key: string): Backend {
         p_details: input.details ?? '',
       })
       if (error) throw new Error(error.message)
+      void pushEvent('report', input.targetId)
     },
 
     async blockUser(userId) {
@@ -1003,7 +1017,9 @@ export function createSupabaseBackend(url: string, key: string): Backend {
         if (missingFunction(error.message)) return null
         throw new Error(error.message)
       }
-      return data as GameLobby
+      const lobby = data as GameLobby
+      if (input.invite.length) void pushEvent('invite', lobby.id)
+      return lobby
     },
 
     async joinLobby(input) {
@@ -1015,6 +1031,7 @@ export function createSupabaseBackend(url: string, key: string): Backend {
     async inviteToLobby(lobbyId, users) {
       const { error } = await supabase.rpc('lobby_invite', { p_lobby: lobbyId, p_users: users })
       if (error) throw new Error(error.message)
+      void pushEvent('invite', lobbyId)
     },
 
     async declineInvite(inviteId) {
@@ -1233,7 +1250,10 @@ export function createSupabaseBackend(url: string, key: string): Backend {
         p_challenge: id,
         p_team: team,
       })
-      if (!error) return
+      if (!error) {
+        void pushEvent('challenge', id)
+        return
+      }
       if (/function|schema cache|does not exist|could not find/i.test(error.message)) {
         throw new MigrationError(12)
       }
@@ -1281,7 +1301,9 @@ export function createSupabaseBackend(url: string, key: string): Backend {
         if (missingFunction(error.message)) throw new MigrationError(19)
         throw new Error(error.message)
       }
-      return toChallenge(data as Record<string, unknown>)
+      const accepted = toChallenge(data as Record<string, unknown>)
+      void pushEvent('challenge', accepted.id)
+      return accepted
     },
 
     async cancelChallenge(id) {
@@ -1582,6 +1604,81 @@ export function createSupabaseBackend(url: string, key: string): Backend {
         app_version: row.appVersion,
       })
       if (error) throw new Error(error.message)
+    },
+
+    // ---- Owner controls (021) --------------------------------------------
+
+    async loadAppSettings() {
+      const { data, error } = await supabase
+        .from('app_settings')
+        .select('chat_enabled, games_enabled, challenges_enabled, notice, notice_tone')
+        .maybeSingle()
+      if (error) {
+        if (missingFunction(error.message) || /relation|app_settings/i.test(error.message)) return null
+        throw new Error(error.message)
+      }
+      return (data as AppSettings | null) ?? null
+    },
+
+    async myRestrictions() {
+      const { data, error } = await supabase.rpc('my_restrictions', { p_mess: context?.messId ?? null })
+      if (error) {
+        if (missingFunction(error.message)) return null
+        throw new Error(error.message)
+      }
+      const row = (data ?? {}) as Partial<Restrictions>
+      return { user: row.user ?? null, mess: row.mess ?? null }
+    },
+
+    async adminInsights() {
+      const { data, error } = await supabase.rpc('admin_insights')
+      if (error) {
+        if (missingFunction(error.message)) return null
+        throw new Error(error.message)
+      }
+      return data as AdminInsights
+    },
+
+    async adminSuspend({ type, id, reason, days }) {
+      const { error } = await supabase.rpc('admin_suspend', {
+        p_type: type,
+        p_target: id,
+        p_reason: reason,
+        p_days: days,
+      })
+      if (!error) return
+      if (missingFunction(error.message)) throw new MigrationError(21)
+      throw new Error(error.message)
+    },
+
+    async adminLiftSuspension(type, id) {
+      const { error } = await supabase.rpc('admin_lift_suspension', { p_type: type, p_target: id })
+      if (!error) return
+      if (missingFunction(error.message)) throw new MigrationError(21)
+      throw new Error(error.message)
+    },
+
+    async adminSaveSettings(settings) {
+      const { error } = await supabase.rpc('admin_save_settings', {
+        p_chat: settings.chat_enabled,
+        p_games: settings.games_enabled,
+        p_challenges: settings.challenges_enabled,
+        p_notice: settings.notice,
+        p_notice_tone: settings.notice_tone,
+      })
+      if (!error) return
+      if (missingFunction(error.message)) throw new MigrationError(21)
+      throw new Error(error.message)
+    },
+
+    async adminOpenReportCount() {
+      const { data, error } = await supabase.rpc('admin_open_report_count')
+      if (error) return 0
+      return typeof data === 'number' ? data : 0
+    },
+
+    async notifyPush(event, id) {
+      await pushEvent(event, id)
     },
 
     async setMessPro(input) {

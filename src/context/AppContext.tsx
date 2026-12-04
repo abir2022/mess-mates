@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { getBackend, type Backend } from '../lib/backend'
 import { computeSettlement, type Settlement } from '../lib/calc'
 import { CHALLENGES_CHANGED } from '../lib/games/challenge'
+import { SETTINGS_CHANGED } from '../lib/platform'
 import { t } from '../lib/i18n'
 import { outbox } from '../lib/outbox'
 import { setErrorReporter } from '../lib/telemetry'
@@ -169,6 +170,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setWs((current) =>
           current ? { ...current, messages: merge<MessMessage>(current.messages, change) } : current,
         )
+        return
+      }
+      if (change.table === 'app_settings') {
+        window.dispatchEvent(new CustomEvent(SETTINGS_CHANGED))
         return
       }
       if (change.table === 'mess_challenges') {

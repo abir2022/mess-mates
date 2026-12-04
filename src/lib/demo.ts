@@ -1,4 +1,7 @@
 import type {
+  AdminAuditEntry,
+  AppSettings,
+  PlatformSuspension,
   AdminOverview,
   BazarDuty,
   BazarExpense,
@@ -71,6 +74,7 @@ import { monthLabelFor, todayISO } from './format'
 
 /** Mess-vs-mess code that the demo's rival mess has open. */
 export const DEMO_RIVAL_CODE = 'RVAL42'
+const DEMO_SETTINGS: AppSettings = { chat_enabled: true, games_enabled: true, challenges_enabled: true, notice: '', notice_tone: 'info' }
 const DEMO_RIVAL_DELAY = 8000
 
 const STORAGE_KEY = 'messguild.demo.v1'
@@ -102,6 +106,10 @@ interface DemoState {
   lookPolls?: GuildLookPoll[]
   /** Mess-vs-mess challenges (migration 012). */
   challenges?: MessChallenge[]
+  /** Owner controls (migration 021). */
+  appSettings?: AppSettings
+  suspensions?: PlatformSuspension[]
+  audit?: AdminAuditEntry[]
   /** Play launch (migration 013). */
   blocks?: string[]
   reports?: ContentReport[]
@@ -775,6 +783,12 @@ export function createDemoBackend(): Backend {
 
   let liveListener: ((change: LiveChange) => void) | null = null
   const ping = (table: string) => liveListener?.({ table, eventType: 'UPDATE', row: null, oldRow: null })
+  const demoAudit = (action: string, targetType: string, targetId: string, summary: Record<string, unknown>) => {
+    state.audit = [
+      { id: uid('audit'), actor_name: state.profile.full_name, action, target_type: targetType, target_id: targetId, summary, created_at: new Date().toISOString() },
+      ...(state.audit ?? []),
+    ].slice(0, 100)
+  }
 
   // ---- Demo helpers for challenge codes (019) ----
   const checkDemoTeam = (team: string[]) => {
@@ -2785,6 +2799,98 @@ export function createDemoBackend(): Backend {
       if (!enabled && userId === state.profile.id) {
         throw new Error('You cannot remove your own owner access.')
       }
+    },
+
+    // ---- Owner controls (021) --------------------------------------------
+
+    async loadAppSettings() {
+      return state.appSettings ?? DEMO_SETTINGS
+    },
+
+    async myRestrictions() {
+      const active = (state.suspensions ?? []).filter((entry) => !entry.until || Date.parse(entry.until) > Date.now())
+      const user = active.find((entry) => entry.target_type === 'user' && entry.target_id === state.profile.id)
+      const mess = active.find((entry) => entry.target_type === 'mess' && entry.target_id === state.mess.id)
+      return {
+        user: user ? { reason: user.reason, until: user.until } : null,
+        mess: mess ? { reason: mess.reason, until: mess.until } : null,
+      }
+    },
+
+    async adminInsights() {
+      const active = (state.suspensions ?? []).filter((entry) => !entry.until || Date.parse(entry.until) > Date.now())
+      const week = Date.now() - 7 * 86400_000
+      return {
+        users_total: state.members.length,
+        users_new_week: 0,
+        messes_total: 1 + state.leaderboard.filter((row) => row.id !== state.mess.id).length,
+        messes_new_week: 0,
+        messes_active_week: 1,
+        messages_week: state.messages.filter((message) => Date.parse(message.created_at) >= week).length,
+        games_week: state.games.filter((room) => Date.parse(room.created_at) >= week).length,
+        open_reports: (state.reports ?? []).filter((report) => report.status === 'open').length,
+        errors_day: 0,
+        push_devices: 0,
+        suspended_users: active.filter((entry) => entry.target_type === 'user').length,
+        suspended_messes: active.filter((entry) => entry.target_type === 'mess').length,
+        suspensions: active,
+        errors: [],
+        audit: state.audit ?? [],
+      }
+    },
+
+    async adminSuspend({ type, id, reason, days }) {
+      if (type === 'user' && id === state.profile.id) throw new Error('You cannot suspend yourself.')
+      if (reason.trim().length < 3) throw new Error('Give a reason the member will see (at least 3 characters).')
+      const name =
+        type === 'user'
+          ? (state.members.find((member) => member.user_id === id)?.profile.full_name ?? null)
+          : id === state.mess.id
+            ? state.mess.name
+            : (state.leaderboard.find((row) => row.id === id)?.name ?? null)
+      state.suspensions = [
+        {
+          id: uid('suspension'),
+          target_type: type,
+          target_id: id,
+          target_name: name,
+          reason: reason.trim(),
+          until: days ? new Date(Date.now() + days * 86400_000).toISOString() : null,
+          created_at: new Date().toISOString(),
+        },
+        ...(state.suspensions ?? []).filter((entry) => !(entry.target_type === type && entry.target_id === id)),
+      ]
+      demoAudit('platform_suspensions.insert', 'platform_suspensions', id, { target_type: type, reason: reason.trim(), days })
+      persist()
+    },
+
+    async adminLiftSuspension(type, id) {
+      const before = (state.suspensions ?? []).length
+      state.suspensions = (state.suspensions ?? []).filter((entry) => !(entry.target_type === type && entry.target_id === id))
+      if (state.suspensions.length === before) throw new Error('There is no active suspension to lift.')
+      demoAudit('platform_suspensions.update', 'platform_suspensions', id, { lifted_at: { from: null, to: new Date().toISOString() } })
+      persist()
+    },
+
+    async adminSaveSettings(settings) {
+      if (settings.notice.length > 280) throw new Error('Keep the notice under 280 characters.')
+      const before = state.appSettings ?? DEMO_SETTINGS
+      const changes: Record<string, unknown> = {}
+      for (const key of Object.keys(settings) as (keyof AppSettings)[]) {
+        if (before[key] !== settings[key]) changes[key] = { from: before[key], to: settings[key] }
+      }
+      state.appSettings = { ...settings, notice: settings.notice.trim() }
+      if (Object.keys(changes).length) demoAudit('app_settings.update', 'app_settings', 'true', changes)
+      persist()
+      ping('app_settings')
+    },
+
+    async adminOpenReportCount() {
+      return (state.reports ?? []).filter((report) => report.status === 'open').length
+    },
+
+    async notifyPush() {
+      // The demo has no push server.
     },
 
     async sendAnnouncementPush() {
