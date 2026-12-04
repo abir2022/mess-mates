@@ -449,3 +449,69 @@ describe('carry-forward of earlier months', () => {
     expect(abir.balance).toBe(200)
   })
 })
+
+describe('past months keep the members they had', () => {
+  const cycles: MonthlyCycle[] = [
+    { id: 'oct', mess_id: 'mess', month_label: '2026-10', status: 'closed' },
+    { id: 'nov', mess_id: 'mess', month_label: '2026-11', status: 'open' },
+  ]
+
+  test('a member who joins later does not change an earlier month', () => {
+    const ws = workspace({ users: ['abir', 'rakib', 'mim'], cycles, utilities: [utility('oct', 4000)] })
+    ws.members[2].joined_at = '2026-11-05T06:00:00.000Z'
+    const oct = computeSettlement(ws, 'oct', { carryForward: false })
+    expect(oct.memberCount).toBe(2)
+    expect(oct.utilityShare).toBe(2000)
+    expect(oct.members.map((m) => m.userId)).not.toContain('mim')
+    expect(computeSettlement(ws, 'nov').members.find((m) => m.userId === 'mim')!.carriedBalance).toBe(0)
+  })
+
+  test('a newcomer still appears in the month they joined', () => {
+    const ws = workspace({ users: ['abir', 'rakib', 'mim'], cycles, utilities: [utility('nov', 300)] })
+    ws.members[2].joined_at = '2026-11-05T06:00:00.000Z'
+    const nov = computeSettlement(ws, 'nov')
+    expect(nov.memberCount).toBe(3)
+    expect(nov.utilityShare).toBe(100)
+  })
+
+  test('joining just after midnight Dhaka on the 1st counts for that month', () => {
+    const ws = workspace({ users: ['abir', 'rakib', 'mim'], cycles })
+    // 30 Oct 18:30 UTC is 1 Nov 00:30 in Dhaka.
+    ws.members[2].joined_at = '2026-10-31T18:30:00.000Z'
+    expect(computeSettlement(ws, 'oct', { carryForward: false }).memberCount).toBe(2)
+    expect(computeSettlement(ws, 'nov').memberCount).toBe(3)
+  })
+
+  test('a member who left keeps their bill for the months they were in', () => {
+    const ws = workspace({
+      users: ['abir', 'rakib'],
+      cycles,
+      meals: [meal('oct', 'abir', 0, 10, 0), meal('oct', 'rakib', 0, 10, 0)],
+      bazar: [bazar('oct', 'abir', 1000)],
+      utilities: [utility('oct', 600)],
+    })
+    ws.members[1].status = 'left'
+    const oct = computeSettlement(ws, 'oct', { carryForward: false })
+    expect(oct.memberCount).toBe(2)
+    expect(oct.utilityShare).toBe(300)
+    const rakib = oct.members.find((m) => m.userId === 'rakib')!
+    expect(rakib.mealCost).toBe(500)
+    expect(rakib.balance).toBe(-800)
+    // The whole month is billed: Rakib's share no longer falls on Abir alone.
+    expect(oct.totalPayable).toBe(1600)
+    expect(oct.members.find((m) => m.userId === 'abir')!.payable).toBe(800)
+  })
+
+  test('a member who left mid-month is billed for that month', () => {
+    const ws = workspace({
+      users: ['abir', 'rakib'],
+      cycles,
+      meals: [meal('nov', 'abir', 0, 10, 0), meal('nov', 'rakib', 0, 10, 0)],
+      bazar: [bazar('nov', 'abir', 1000)],
+    })
+    ws.members[1].status = 'left'
+    const nov = computeSettlement(ws, 'nov')
+    expect(nov.members.find((m) => m.userId === 'rakib')!.mealCost).toBe(500)
+    expect(nov.totalPayable).toBe(1000)
+  })
+})

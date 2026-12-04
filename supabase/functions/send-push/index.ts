@@ -48,14 +48,12 @@ Deno.serve(async (request) => {
   try {
     const publicKey = Deno.env.get('VAPID_PUBLIC_KEY') ?? ''
     const privateKey = Deno.env.get('VAPID_PRIVATE_KEY') ?? ''
-    const subject = Deno.env.get('VAPID_SUBJECT') ?? 'mailto:hello@messmates.app'
-    const triggerSecret = Deno.env.get('PUSH_TRIGGER_SECRET') ?? ''
+    const subject = Deno.env.get('VAPID_SUBJECT') ?? 'mailto:hello@messguild.app'
+
+    const payload = (await request.json().catch(() => ({}))) as Record<string, unknown>
+    const mode = (payload.mode as string | undefined) ?? 'message'
 
     if (!publicKey || !privateKey) return json({ error: 'VAPID keys are not set' }, 503)
-    if (!triggerSecret) return json({ error: 'PUSH_TRIGGER_SECRET is not set' }, 503)
-    if ((request.headers.get('Authorization') ?? '') !== `Bearer ${triggerSecret}`) {
-      return json({ error: 'Unauthorized' }, 401)
-    }
 
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
@@ -63,8 +61,70 @@ Deno.serve(async (request) => {
     )
     webpush.setVapidDetails(subject, publicKey, privateKey)
 
-    const payload = (await request.json().catch(() => ({}))) as Record<string, unknown>
-    const mode = (payload.mode as string | undefined) ?? 'message'
+    // Owner console announcements: authenticated by the caller's admin JWT,
+    // not the static trigger secret used by the reminder cron.
+    if (mode === 'announcement') {
+      const authHeader = request.headers.get('Authorization') ?? ''
+      const token = authHeader.replace(/^Bearer\s+/i, '').trim()
+      if (!token) return json({ error: 'Unauthorized' }, 401)
+      const { data: userData, error: userError } = await supabase.auth.getUser(token)
+      if (userError || !userData?.user) return json({ error: 'Unauthorized' }, 401)
+      const { data: adminRow } = await supabase
+        .from('platform_admins')
+        .select('user_id')
+        .eq('user_id', userData.user.id)
+        .maybeSingle()
+      if (!adminRow) return json({ error: 'Forbidden' }, 403)
+
+      const announcementId = payload.announcementId as string | undefined
+      if (!announcementId) return json({ error: 'announcementId is required' }, 400)
+      const { data: annRow, error: annError } = await supabase
+        .from('platform_announcements')
+        .select('*')
+        .eq('id', announcementId)
+        .maybeSingle()
+      if (annError) throw annError
+      if (!annRow) return json({ error: 'Announcement not found' }, 404)
+      const announcement = annRow as {
+        id: string
+        title: string
+        body: string
+        audience: string
+        mess_id: string | null
+        published: boolean
+      }
+      if (!announcement.published) return json({ error: 'Announcement is not published' }, 400)
+
+      let subQuery = supabase
+        .from('push_subscriptions')
+        .select('id, user_id, endpoint, p256dh, auth')
+        .limit(5000)
+      if (announcement.audience === 'mess' && announcement.mess_id) {
+        subQuery = subQuery.eq('mess_id', announcement.mess_id)
+      }
+      const { data: subRows, error: subError } = await subQuery
+      if (subError) throw subError
+      let subscriptions = (subRows ?? []) as Subscription[]
+
+      if (announcement.audience === 'admins') {
+        const { data: adminRows } = await supabase.from('platform_admins').select('user_id')
+        const adminIds = new Set((adminRows ?? []).map((row) => (row as { user_id: string }).user_id))
+        subscriptions = subscriptions.filter((row) => adminIds.has(row.user_id))
+      }
+
+      const result = await deliver(supabase, subscriptions, {
+        title: announcement.title,
+        body: announcement.body,
+        url: '/#/',
+      })
+      return json(result)
+    }
+
+    const triggerSecret = Deno.env.get('PUSH_TRIGGER_SECRET') ?? ''
+    if (!triggerSecret) return json({ error: 'PUSH_TRIGGER_SECRET is not set' }, 503)
+    if ((request.headers.get('Authorization') ?? '') !== `Bearer ${triggerSecret}`) {
+      return json({ error: 'Unauthorized' }, 401)
+    }
 
     const reminders: Reminder[] = []
 
@@ -179,7 +239,7 @@ Deno.serve(async (request) => {
       const { data, error } = await query
       if (error) throw error
 
-      const title = (payload.title as string | undefined) ?? 'Mess Mates'
+      const title = (payload.title as string | undefined) ?? 'MessGuild'
       const body = (payload.body as string | undefined) ?? 'Open the app to see today’s mess.'
       const url = (payload.url as string | undefined) ?? '/'
       const result = await deliver(supabase, (data ?? []) as Subscription[], { title, body, url })
@@ -257,7 +317,7 @@ async function deliver(
       try {
         await webpush.sendNotification(
           { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
-          JSON.stringify({ ...payload, tag: 'mess-mates-daily' }),
+          JSON.stringify({ ...payload, tag: 'messguild-daily' }),
           { TTL: 60 * 60 * 12 },
         )
         sent += 1

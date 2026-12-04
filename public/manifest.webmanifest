@@ -1,35 +1,32 @@
 {
-  "name": "Mess Mates — Mess Accounting & Guild Arena",
-  "short_name": "Mess Mates",
+  "id": "/",
+  "name": "MessGuild — Mess Accounting & Guild Arena",
+  "short_name": "MessGuild",
   "description": "Track meals, bazar, deposits and dues for your shared mess — plus polls, bazar duty and guild games.",
-  "start_url": "./",
-  "scope": "./",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#f4f7f9",
   "theme_color": "#0d6963",
   "icons": [
     {
-      "src": "icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
-    {
-      "src": "icon-maskable.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "maskable"
-    },
-    {
-      "src": "logo.png",
-      "sizes": "500x500",
+      "src": "/icon-192.png",
+      "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "logo.png",
-      "sizes": "500x500",
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     }

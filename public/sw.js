@@ -1,5 +1,5 @@
-/* Mess Mates service worker — app-shell cache with network-first updates. */
-const CACHE = 'mess-mates-v3'
+/* MessGuild service worker — app-shell cache with network-first updates. */
+const CACHE = 'messguild-v3'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './logo.png']
 
 self.addEventListener('install', (event) => {
@@ -34,13 +34,13 @@ self.addEventListener('push', (event) => {
   } catch {
     payload = { body: event.data ? event.data.text() : '' }
   }
-  const title = payload.title || 'Mess Mates'
+  const title = payload.title || 'MessGuild'
   event.waitUntil(
     self.registration.showNotification(title, {
       body: payload.body || 'Open the app to see today’s mess.',
       icon: './logo.png',
       badge: './logo.png',
-      tag: payload.tag || 'mess-mates-push',
+      tag: payload.tag || 'messguild-push',
       data: { url: payload.url || './' },
     }),
   )
@@ -52,7 +52,7 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       const open = clients.find((client) => client.url.startsWith(self.location.origin))
-      if (open) return open.focus()
+      if (open) return open.focus().then((client) => (client && 'navigate' in client ? client.navigate(target) : client))
       return self.clients.openWindow(target)
     }),
   )
@@ -74,6 +74,14 @@ self.addEventListener('fetch', (event) => {
         }
         return response
       })
-      .catch(() => caches.match(request).then((cached) => cached || caches.match('./index.html'))),
+      .catch(() =>
+        caches.match(request).then((cached) => {
+          if (cached) return cached
+          // Only page navigations fall back to the app shell. A missing script or
+          // style must fail as itself, not come back as HTML with the wrong MIME type.
+          if (request.mode === 'navigate') return caches.match('./index.html')
+          return Response.error()
+        }),
+      ),
   )
 })

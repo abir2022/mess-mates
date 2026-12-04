@@ -87,7 +87,7 @@ export function ReminderCenter() {
     if (!reminders.length) return
     const urgent = reminders.filter((reminder) => reminder.tone === 'danger').length
     void notifyOnce(
-      urgent ? `${urgent} · ${t('rem.title')}` : `Mess Mates · ${t('rem.title')}`,
+      urgent ? `${urgent} · ${t('rem.title')}` : `MessGuild · ${t('rem.title')}`,
       reminders.map((reminder) => reminder.title).join(' · '),
     )
   }, [reminders, t])
@@ -110,7 +110,7 @@ export function ReminderCenter() {
         await showDeviceNotification(
           t('rem.enabled'),
           t('rem.enabledBody'),
-          'mess-mates-enabled',
+          'messguild-enabled',
         )
       }
     } catch {

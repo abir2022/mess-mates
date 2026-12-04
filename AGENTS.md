@@ -1,6 +1,6 @@
 # Instructions for agents working in this repo
 
-Mess Mates is a mobile-first PWA for shared-hostel mess accounting (React 18 + TypeScript +
+MessGuild is a mobile-first PWA for shared-hostel mess accounting (React 18 + TypeScript +
 Tailwind 3 + Supabase). Read `PROJECT.md` before changing behaviour: it is the handbook for the
 product, data model, financial formulas, security model and deployment.
 

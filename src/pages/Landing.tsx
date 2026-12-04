@@ -35,9 +35,10 @@ import { LanguageToggle } from '../components/LanguageToggle'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { COPY, type CharacterIcon, type LandingCopy } from './landing/copy'
 import { HostelScene } from './landing/HostelScene'
+import { SUPPORT_EMAIL } from '../lib/support'
 
 const BTN =
-  'inline-flex min-h-11 items-center justify-center gap-2 border-[3px] px-4 py-2.5 text-[11px] font-black uppercase tracking-[0.12em] transition focus:outline-none focus-visible:ring-4 focus-visible:ring-[#f2b544]/60 disabled:cursor-not-allowed disabled:opacity-60'
+  'inline-flex min-h-11 items-center justify-center gap-2 border-[3px] px-4 py-2.5 text-xs font-black uppercase tracking-[0.12em] transition focus:outline-none focus-visible:ring-4 focus-visible:ring-[#f2b544]/60 disabled:cursor-not-allowed disabled:opacity-60'
 
 const BTN_GOLD = `${BTN} border-[#0f2b3d] bg-[#f2b544] text-[#0f2b3d] shadow-[5px_5px_0_#0f2b3d] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[4px_4px_0_#0f2b3d]`
 const BTN_CREAM = `${BTN} border-[#f6f0e2] bg-transparent text-[#f6f0e2] hover:bg-[#f6f0e2] hover:text-[#0f2b3d]`
@@ -81,7 +82,7 @@ function CardHead({ label, title, hint }: { label: string; title: string; hint: 
     <div>
       <p className="text-[9px] font-black uppercase tracking-[0.18em] text-[var(--lp-flame)]">{label}</p>
       <h3 className="mt-1 text-base font-black leading-tight">{title}</h3>
-      <p className="mt-1 text-[11px] leading-relaxed text-[var(--lp-muted)]">{hint}</p>
+      <p className="mt-1 text-xs leading-relaxed text-[var(--lp-muted)]">{hint}</p>
     </div>
   )
 }
@@ -147,13 +148,13 @@ function Header({ copy }: { copy: LandingCopy }) {
   return (
     <header className="sticky top-0 z-40 border-b-[3px] border-[var(--lp-line)] bg-[var(--lp-paper)]">
       <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
-        <Link to="/" className="flex min-w-0 items-center gap-2.5" aria-label="Mess Mates home">
+        <Link to="/" className="flex min-w-0 items-center gap-2.5" aria-label="MessGuild home">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center border-[3px] border-[var(--lp-line)] bg-[#f2b544] p-0.5 shadow-[3px_3px_0_var(--lp-shadow)]">
             <img src="/logo.png" alt="" className="h-full w-full object-cover" />
           </span>
           <span className="min-w-0 leading-none">
             <span className="block truncate text-sm font-black uppercase tracking-[-0.02em] text-[var(--lp-ink)]">
-              Mess Mates
+              MessGuild
             </span>
             <span className="mt-1 block truncate text-[8px] font-black uppercase tracking-[0.16em] text-[var(--lp-muted)]">
               Hostel Level 1
@@ -1044,14 +1045,9 @@ function Pricing({ copy }: { copy: LandingCopy }) {
                 </li>
               ))}
             </ul>
-            <a
-              href="https://wa.me/8801797989412?text=Mess%20Mates%20Pro"
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`${BTN_DARK} mt-5 w-full`}
-            >
+            <Link to="/signin" className={`${BTN_DARK} mt-5 w-full`}>
               {copy.pricing.proCta} <ArrowRight className="h-3.5 w-3.5" />
-            </a>
+            </Link>
           </div>
         </div>
       </div>
@@ -1130,9 +1126,7 @@ function Footer({ copy }: { copy: LandingCopy }) {
             {copy.footer.terms}
           </Link>
           <a
-            href="https://wa.me/8801797989412"
-            target="_blank"
-            rel="noopener noreferrer"
+            href={`mailto:${SUPPORT_EMAIL}`}
             className="hover:text-[var(--lp-flame)]"
           >
             {copy.footer.whatsapp}

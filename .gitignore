@@ -18,3 +18,6 @@ supabase/.temp/
 
 # Installed design skills: keep the guidance files, skip the 37 MB asset library
 .agents/skills/design-taste-frontend/assets/
+
+# Internal brand, marketing and business documents: kept on disk, never in git
+Documentation/

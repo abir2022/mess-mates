@@ -1,5 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { outbox } from './outbox'
+import type { ClientErrorInput } from './backend'
 
 /**
  * Vendor-free error reporting.
@@ -9,31 +8,36 @@ import { outbox } from './outbox'
  * cookie to manage. Reporting is best-effort: a failure to report must never
  * become a second error, so every call swallows its own problems.
  *
+ * The row is written through the app's own authenticated session: migration 013
+ * only accepts a row whose user_id is the caller, and a second client created
+ * with `persistSession: false` has no session at all. AppProvider therefore
+ * hands the signed-in reporter in, and a signed-out crash is not stored.
+ *
  * What is stored: message, stack, route, user agent and app version. No form
  * values, no tokens, no local storage dumps. Five reports per session, and the
  * same message is only sent once, so a render loop cannot flood the table.
  */
 
-const url = import.meta.env.VITE_SUPABASE_URL?.trim()
-const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
+type Reporter = (row: ClientErrorInput) => Promise<void>
 
 const MAX_PER_SESSION = 5
 const seen = new Set<string>()
 let sent = 0
-let client: SupabaseClient | null = null
+let reporter: Reporter | null = null
 
-function getClient(): SupabaseClient | null {
-  if (!url || !key) return null
-  if (!client) {
-    client = createClient(url, key, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
-    })
+/** AppProvider calls this per signed-in session, and with null on sign-out. */
+export function setErrorReporter(next: Reporter | null): void {
+  reporter = next
+  if (!next) {
+    // Another account on the same device gets its own budget and dedupe.
+    seen.clear()
+    sent = 0
   }
-  return client
 }
 
 function trim(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max)}…` : value
+  // The ellipsis counts toward max: the database rejects anything longer.
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value
 }
 
 export interface ErrorReport {
@@ -46,41 +50,25 @@ export interface ErrorReport {
 
 export function reportClientError(input: ErrorReport): void {
   try {
+    const send = reporter
+    if (!send) return
+
     const message = trim(String(input.message || 'Unknown error'), 500)
-    const fingerprint = `${message}@${typeof window === 'undefined' ? '' : window.location.hash}`
+    const route = trim(typeof window === 'undefined' ? '' : window.location.hash.slice(0, 120), 200)
+    const fingerprint = `${message}@${route}`
     if (seen.has(fingerprint) || sent >= MAX_PER_SESSION) return
     seen.add(fingerprint)
-
-    const supabase = getClient()
-    if (!supabase) return
-
     sent += 1
-    const workspace = outbox.cachedWorkspace()
+
     const stack = [input.stack ?? '', input.componentStack ?? ''].filter(Boolean).join('\n\n')
 
-    void (async () => {
-      let userId: string | null = null
-      try {
-        const { data } = await supabase.auth.getUser()
-        userId = data.user?.id ?? null
-      } catch {
-        // A signed-out crash still gets logged.
-      }
-
-      try {
-        await supabase.from('client_errors').insert({
-          user_id: userId,
-          mess_id: workspace?.mess.id ?? null,
-          message,
-          stack: trim(stack, 4000),
-          route: trim(typeof window === 'undefined' ? '' : window.location.hash.slice(0, 200), 300),
-          user_agent: trim(typeof navigator === 'undefined' ? '' : navigator.userAgent, 300),
-          app_version: trim(import.meta.env.VITE_APP_VERSION ?? '1.0.0', 40),
-        })
-      } catch {
-        // Reporting is a courtesy; never let it break the app.
-      }
-    })()
+    void send({
+      message,
+      stack: trim(stack, 4000),
+      route,
+      userAgent: trim(typeof navigator === 'undefined' ? '' : navigator.userAgent, 300),
+      appVersion: trim(import.meta.env.VITE_APP_VERSION ?? '1.0.0', 40),
+    }).catch(() => undefined)
   } catch {
     // Nothing here may throw.
   }

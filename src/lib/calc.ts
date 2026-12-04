@@ -1,4 +1,4 @@
-import type { Workspace } from './types'
+import type { MessMember, Workspace } from './types'
 import { memberAvatar, memberName } from './ledger'
 import { dhakaDate, dhakaHour } from './format'
 
@@ -82,8 +82,46 @@ export function carriedBalances(workspace: Workspace, cycleId: string): Map<stri
   return totals
 }
 
+/** The Dhaka calendar month (YYYY-MM) of a timestamp, matching cycle month labels. */
+function dhakaMonth(timestamp: string): string {
+  const date = new Date(timestamp)
+  if (Number.isNaN(date.getTime())) return ''
+  return dhakaDate(date).slice(0, 7)
+}
+
+/**
+ * Who a month is split between. Today's member list is the wrong answer for
+ * past months: a newcomer would share October's utilities, and a member who left
+ * would vanish from the months they lived in, moving their share onto everyone
+ * else. A member belongs to a month when they have any money or meal row in it,
+ * or when they are still active and had joined by the end of that month.
+ */
+export function cycleRoster(workspace: Workspace, cycleId: string): MessMember[] {
+  const cycle = workspace.cycles.find((row) => row.id === cycleId)
+  const involved = new Set<string>()
+  for (const meal of workspace.meals) if (meal.cycle_id === cycleId) involved.add(meal.user_id)
+  for (const deposit of workspace.deposits) {
+    if (deposit.cycle_id === cycleId && !deposit.voided_at) involved.add(deposit.user_id)
+  }
+  for (const expense of workspace.bazar) {
+    if (expense.cycle_id === cycleId && expense.status === 'approved' && !expense.voided_at) involved.add(expense.buyer_id)
+  }
+  for (const row of workspace.settlements ?? []) {
+    if (row.cycle_id === cycleId && row.status === 'approved') involved.add(row.user_id)
+  }
+
+  return workspace.members.filter((member) => {
+    if (involved.has(member.user_id)) return true
+    if (member.status !== 'active') return false
+    // Without a cycle or a join date, fall back to the old rule: every active member.
+    if (!cycle) return true
+    const joined = dhakaMonth(member.joined_at)
+    return !joined || joined <= cycle.month_label
+  })
+}
+
 export function computeSettlement(workspace: Workspace, cycleId: string, options: SettlementOptions = {}): Settlement {
-  const activeMembers = workspace.members.filter((member) => member.status === 'active')
+  const roster = cycleRoster(workspace, cycleId)
   const meals = workspace.meals.filter((meal) => meal.cycle_id === cycleId)
   const bazar = workspace.bazar.filter((expense) => expense.cycle_id === cycleId)
   const utilities = workspace.utilities.filter(
@@ -136,11 +174,11 @@ export function computeSettlement(workspace: Workspace, cycleId: string, options
       .reduce((sum, row) => sum + Number(row.amount), 0),
   )
 
-  const memberCount = Math.max(activeMembers.length, 1)
+  const memberCount = Math.max(roster.length, 1)
   const mealRate = totalMeals > 0 ? round2(totalBazar / totalMeals) : 0
   const utilityShare = round2(totalUtilities / memberCount)
 
-  const members: MemberSettlement[] = activeMembers.map((member) => {
+  const members: MemberSettlement[] = roster.map((member) => {
     const memberMeals = meals.filter((meal) => meal.user_id === member.user_id)
     const breakfast = round2(memberMeals.reduce((sum, meal) => sum + Number(meal.breakfast), 0))
     const lunch = round2(memberMeals.reduce((sum, meal) => sum + Number(meal.lunch), 0))

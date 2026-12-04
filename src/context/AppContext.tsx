@@ -3,6 +3,7 @@ import { getBackend, type Backend } from '../lib/backend'
 import { computeSettlement, type Settlement } from '../lib/calc'
 import { t } from '../lib/i18n'
 import { outbox } from '../lib/outbox'
+import { setErrorReporter } from '../lib/telemetry'
 import type { CycleTotals, DailyMeal, LiveChange, MessMessage, MonthlyCycle, Profile, Workspace } from '../lib/types'
 
 interface AppContextValue {
@@ -63,7 +64,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // A workspace cached by an older build predates settlements and join requests.
     setWs(
       next
-        ? { ...next, settlements: next.settlements ?? [], joinRequests: next.joinRequests ?? [] }
+        ? {
+            ...next,
+            settlements: next.settlements ?? [],
+            joinRequests: next.joinRequests ?? [],
+            announcements: next.announcements ?? [],
+            events: next.events ?? [],
+          }
         : null,
     )
     if (next) {
@@ -117,6 +124,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // else (money, governance, games) still takes the debounced reload, and a
   // hidden tab holds the reload until it is visible again.
   const userId = user?.id ?? null
+  // Crash reports go through this session: a second, sessionless client would
+  // never see a user and migration 013 rejects a row without one.
+  useEffect(() => {
+    if (!userId) {
+      setErrorReporter(null)
+      return
+    }
+    setErrorReporter((row) => backend.reportClientError(row))
+    return () => setErrorReporter(null)
+  }, [backend, userId])
+
   useEffect(() => {
     if (!userId) return
     let timer: ReturnType<typeof setTimeout> | null = null

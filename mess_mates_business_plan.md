@@ -1,4 +1,4 @@
-# Business Plan: Mess Mates
+# Business Plan: MessGuild
 
 **Tagline:** Transparent Mess Accounting, Bazar Planning & Friendly Mess-vs-Mess Guild Competition  
 **Founder Profile:** Business Analyst & Strategic Planner  
@@ -9,14 +9,14 @@
 
 ## 1. Executive Summary & Strategic Vision
 
-**Mess Mates** solves one of the most persistent friction points in shared living: opaque meal-rate calculations, disputed bazar (grocery) expenses, delayed monthly payments, and uncoordinated daily chores across student hostels, bachelor messes, and shared apartments.
+**MessGuild** solves one of the most persistent friction points in shared living: opaque meal-rate calculations, disputed bazar (grocery) expenses, delayed monthly payments, and uncoordinated daily chores across student hostels, bachelor messes, and shared apartments.
 
-Instead of building a dry, single-purpose expense tracker that users open once a month, **Mess Mates** combines **automated mess accounting and bazar logistics** with **social accountability, polls, chat, and lightweight "Mess vs. Mess" mini-games**. This dual design drives daily engagement (critical for ad revenue) while creating a natural viral loop as entire messes onboard together.
+Instead of building a dry, single-purpose expense tracker that users open once a month, **MessGuild** combines **automated mess accounting and bazar logistics** with **social accountability, polls, chat, and lightweight "Mess vs. Mess" mini-games**. This dual design drives daily engagement (critical for ad revenue) while creating a natural viral loop as entire messes onboard together.
 
 ### Strategic Objectives
 1. **Zero-Cost Validation:** Build and launch an installable Progressive Web App (PWA) on both desktop/laptop and mobile using Google Antigravity, Supabase Free Tier, and Google OAuth—validating user adoption before spending $25 on a Google Play Console account.
 2. **Sustainable Hybrid Monetization:** Generate baseline cash flow from Google AdSense (Web/PWA) and Google AdMob (Android), layered with monthly subscriptions and cosmetic/guild upgrades.
-3. **Portfolio & Studio Foundation:** Position **Mess Mates** as the flagship product of a dedicated **Business Analysis & Strategic Planning app studio**, serving as a live case study in relational data modeling, unit economics, cohort retention analytics, and product growth.
+3. **Portfolio & Studio Foundation:** Position **MessGuild** as the flagship product of a dedicated **Business Analysis & Strategic Planning app studio**, serving as a live case study in relational data modeling, unit economics, cohort retention analytics, and product growth.
 
 ---
 
@@ -57,7 +57,7 @@ Instead of building a dry, single-purpose expense tracker that users open once a
 
 ## 4. Monetization & Unit Economics Strategy
 
-**Mess Mates** uses a **Freemium + Ad-Supported + Cosmetics** hybrid model engineered to keep barrier-to-entry at zero while maximizing lifetime value (LTV):
+**MessGuild** uses a **Freemium + Ad-Supported + Cosmetics** hybrid model engineered to keep barrier-to-entry at zero while maximizing lifetime value (LTV):
 
 | Revenue Stream | Implementation Details | Policy & Retention Guardrail |
 | :--- | :--- | :--- |
@@ -74,7 +74,7 @@ Instead of building a dry, single-purpose expense tracker that users open once a
 ## 5. Step-by-Step Execution & Go-To-Market Plan
 
 1. **Full Scenario & Data Modeling Plan:** Define user roles, database tables, Row-Level Security (RLS) policies, and edge cases (half-meals, guest meals, mid-month member exits, fixed vs. variable splits).
-2. **Core Application Build:** Develop the primary Mess Mates app (Google Auth, mess creation/invites, meal & bazar calculators, payment history, admin system, chat/notifications, bazar planner, and voting system) using Google Antigravity and Supabase.
+2. **Core Application Build:** Develop the primary MessGuild app (Google Auth, mess creation/invites, meal & bazar calculators, payment history, admin system, chat/notifications, bazar planner, and voting system) using Google Antigravity and Supabase.
 3. **Mini-Games & Cosmetics Build:** Build the mini-games (Ludo, Chess, Carrom), game rooms, Mess-vs-Mess challenge flow, Guild banners, and avatar marketplace items.
 4. **System Integration:** Combine the core utility and gaming/guild modules into a unified, responsive interface.
 5. **Internal APK Release & Testing:** Generate an Android test APK, run real-world multi-user tests across devices, and refine UX and calculation edge cases.

@@ -1,9 +1,11 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type {
+  AdminOverview,
   BazarDuty,
   BazarExpense,
   JoinRequest,
   ClientError,
+  ContentReport,
   DailyMeal,
   DepositRequest,
   CycleTotals,
@@ -23,13 +25,15 @@ import type {
   MessMember,
   MessMessage,
   MonthlyCycle,
+  PlatformAnnouncement,
+  PlatformEvent,
   Poll,
   PollVote,
   Profile,
-  SupportOverview,
   Workspace,
 } from './types'
 import type {
+  AnnouncementInput,
   Backend,
   BazarInput,
   DayMealInput,
@@ -38,7 +42,9 @@ import type {
   DutyInput,
   GamePatch,
   MealInput,
+  PlatformEventInput,
   PollInput,
+  ReportInput,
   SettlementInput,
   SettlementRecordInput,
   UtilityInput,
@@ -161,6 +167,8 @@ export function createSupabaseBackend(url: string, key: string): Backend {
     'deposit_requests',
     'dues_settlements',
     'join_requests',
+    'platform_announcements',
+    'platform_events',
   ]
 
   let liveChannel: ReturnType<typeof supabase.channel> | null = null
@@ -173,7 +181,7 @@ export function createSupabaseBackend(url: string, key: string): Backend {
 
   function subscribe(onChange: (change: LiveChange) => void) {
     stopLive()
-    const channel = supabase.channel('mess-mates-workspace')
+    const channel = supabase.channel('messguild-workspace')
     for (const table of liveTables) {
       channel.on('postgres_changes', { event: '*', schema: 'public', table }, (payload) => {
         const event = payload as unknown as {
@@ -296,19 +304,30 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       const cycles = ((cycleRows ?? []) as MonthlyCycle[]) ?? []
       const cycleIds = cycles.map((cycle) => cycle.id)
 
+      // PostgREST caps a response (1000 rows by default). Money tables are read
+      // page by page so carried balances never come from a truncated ledger.
+      const PAGE = 1000
+      const readAll = async (table: string) => {
+        if (!cycleIds.length) return { data: [] as unknown[] }
+        const rows: unknown[] = []
+        for (let from = 0; ; from += PAGE) {
+          const { data, error } = await supabase
+            .from(table)
+            .select('*')
+            .in('cycle_id', cycleIds)
+            .order('id', { ascending: true })
+            .range(from, from + PAGE - 1)
+          if (error) throw new Error(error.message)
+          rows.push(...(data ?? []))
+          if (!data || data.length < PAGE) break
+        }
+        return { data: rows }
+      }
       const [meals, bazar, utilities, deposits] = await Promise.all([
-        cycleIds.length
-          ? supabase.from('daily_meals').select('*').in('cycle_id', cycleIds)
-          : Promise.resolve({ data: [] }),
-        cycleIds.length
-          ? supabase.from('bazar_expenses').select('*').in('cycle_id', cycleIds)
-          : Promise.resolve({ data: [] }),
-        cycleIds.length
-          ? supabase.from('fixed_utilities').select('*').in('cycle_id', cycleIds)
-          : Promise.resolve({ data: [] }),
-        cycleIds.length
-          ? supabase.from('member_deposits').select('*').in('cycle_id', cycleIds)
-          : Promise.resolve({ data: [] }),
+        readAll('daily_meals'),
+        readAll('bazar_expenses'),
+        readAll('fixed_utilities'),
+        readAll('member_deposits'),
       ])
 
       const [dutyRows, pollRows, messageRows, gameRows, leaderboardRows] = await Promise.all([
@@ -330,7 +349,7 @@ export function createSupabaseBackend(url: string, key: string): Backend {
 
       // Governance tables arrive with 007. On a project that has not run it
       // yet these queries fail quietly and the app behaves as before.
-      const [requestRows, banRows, termRows, depositRequestRows, settlementRows, joinRequestRows] = await Promise.all([
+      const [requestRows, banRows, termRows, depositRequestRows, settlementRows, joinRequestRows, announcementRows, eventRows] = await Promise.all([
         supabase.from('member_requests').select('*').eq('mess_id', messId).order('created_at', { ascending: false }),
         supabase.from('mess_bans').select('*').eq('mess_id', messId),
         supabase.from('manager_terms').select('*').eq('mess_id', messId).order('starts_on', { ascending: false }),
@@ -345,6 +364,20 @@ export function createSupabaseBackend(url: string, key: string): Backend {
           .select('*, profile:profiles!join_requests_user_id_fkey(full_name, email, avatar_url)')
           .eq('mess_id', messId)
           .order('created_at', { ascending: false }),
+        // Migration 014 tables; absent until it runs, so errors become empty feeds.
+        supabase
+          .from('platform_announcements')
+          .select('*')
+          .eq('published', true)
+          .order('pinned', { ascending: false })
+          .order('created_at', { ascending: false })
+          .limit(20),
+        supabase
+          .from('platform_events')
+          .select('*')
+          .eq('published', true)
+          .order('starts_at', { ascending: true })
+          .limit(20),
       ])
 
       const openCycle = cycles.find((cycle) => cycle.status === 'open') ?? cycles[0] ?? null
@@ -399,6 +432,8 @@ export function createSupabaseBackend(url: string, key: string): Backend {
         depositRequests: rowList(depositRequestRows.data) as unknown as DepositRequest[],
         settlements: rowList(settlementRows.data) as unknown as DuesSettlement[],
         joinRequests: rowList(joinRequestRows.data) as unknown as JoinRequest[],
+        announcements: (announcementRows.error ? [] : rowList(announcementRows.data)) as unknown as PlatformAnnouncement[],
+        events: (eventRows.error ? [] : rowList(eventRows.data)) as unknown as PlatformEvent[],
         leaderboard: (
           (leaderboardRows.data ?? []) as {
             id: string
@@ -472,6 +507,85 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       const profile = await ensureProfile()
       if (!profile) throw new Error('Not signed in')
       const { error } = await supabase.from('profiles').update(patch).eq('id', profile.id)
+      if (error) throw new Error(error.message)
+    },
+
+    async requestProAccess(note) {
+      const { error } = await supabase.rpc('request_pro_access', { p_note: note ?? '' })
+      if (error) throw new Error(error.message)
+    },
+
+    async proRequestStatus() {
+      const profile = await ensureProfile()
+      if (!profile) return null
+      const { data, error } = await supabase
+        .from('pro_requests')
+        .select('status')
+        .eq('user_id', profile.id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      // Before migration 013 the table is absent; the sheet stays requestable.
+      if (error) return null
+      return ((data as { status?: 'new' | 'granted' | 'declined' } | null)?.status ?? null)
+    },
+
+    async acceptTerms() {
+      const { error } = await supabase.rpc('accept_terms')
+      if (error) throw new Error(error.message)
+    },
+
+    async deleteAccount() {
+      const { error } = await supabase.rpc('delete_my_account')
+      if (error) throw new Error(error.message)
+      context = null
+      await supabase.auth.signOut()
+    },
+
+    async reportContent(input: ReportInput) {
+      const { error } = await supabase.rpc('report_content', {
+        p_type: input.targetType,
+        p_target: input.targetId,
+        p_target_user: input.targetUserId ?? null,
+        p_reason: input.reason,
+        p_details: input.details ?? '',
+      })
+      if (error) throw new Error(error.message)
+    },
+
+    async blockUser(userId) {
+      const { error } = await supabase.rpc('block_user', { p_user: userId })
+      if (error) throw new Error(error.message)
+    },
+
+    async unblockUser(userId) {
+      const { error } = await supabase.rpc('unblock_user', { p_user: userId })
+      if (error) throw new Error(error.message)
+    },
+
+    async loadBlocks() {
+      const profile = await ensureProfile()
+      if (!profile) return []
+      const { data, error } = await supabase
+        .from('user_blocks')
+        .select('blocked_id')
+        .eq('blocker_id', profile.id)
+      if (error) throw new Error(error.message)
+      return ((data as { blocked_id: string }[] | null) ?? []).map((row) => row.blocked_id)
+    },
+
+    async loadReports() {
+      const { data, error } = await supabase
+        .from('content_reports')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(100)
+      if (error) throw new Error(error.message)
+      return (data as ContentReport[] | null) ?? []
+    },
+
+    async resolveReport(id, action) {
+      const { error } = await supabase.rpc('resolve_report', { p_report: id, p_action: action })
       if (error) throw new Error(error.message)
     },
 
@@ -1161,10 +1275,100 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       return Boolean(data)
     },
 
-    async loadSupportOverview(): Promise<SupportOverview> {
-      const { data, error } = await supabase.rpc('support_overview')
-      if (error) return { allowed: false, messes: [], errors: [] }
-      return (data ?? { allowed: false, messes: [], errors: [] }) as SupportOverview
+    async adminOverview() {
+      const { data, error } = await supabase.rpc('admin_overview')
+      if (error) {
+        if (/function|schema cache|does not exist|could not find/i.test(error.message)) {
+          return { allowed: false, users: [], messes: [], reports: [], pro_requests: [], announcements: [], events: [] }
+        }
+        throw new Error(error.message)
+      }
+      return (data ?? { allowed: false }) as AdminOverview
+    },
+
+    async adminSaveAnnouncement(input: AnnouncementInput) {
+      const { data, error } = await supabase.rpc('admin_save_announcement', {
+        p_id: input.id ?? null,
+        p_title: input.title,
+        p_body: input.body,
+        p_audience: input.audience,
+        p_mess: input.messId ?? null,
+        p_pinned: input.pinned ?? false,
+        p_published: input.published ?? true,
+      })
+      if (error) throw new Error(error.message)
+      return String(data ?? '')
+    },
+
+    async adminDeleteAnnouncement(id) {
+      const { error } = await supabase.rpc('admin_delete_announcement', { p_id: id })
+      if (error) throw new Error(error.message)
+    },
+
+    async adminSaveEvent(input: PlatformEventInput) {
+      const { data, error } = await supabase.rpc('admin_save_event', {
+        p_id: input.id ?? null,
+        p_title: input.title,
+        p_starts_at: input.startsAt,
+        p_description: input.description ?? '',
+        p_ends_at: input.endsAt ?? null,
+        p_location: input.location ?? '',
+        p_mess: input.messId ?? null,
+        p_published: input.published ?? true,
+      })
+      if (error) throw new Error(error.message)
+      return String(data ?? '')
+    },
+
+    async adminDeleteEvent(id) {
+      const { error } = await supabase.rpc('admin_delete_event', { p_id: id })
+      if (error) throw new Error(error.message)
+    },
+
+    async adminResolveReport(id, action) {
+      const { error } = await supabase.rpc('admin_resolve_report', { p_report: id, p_action: action })
+      if (error) throw new Error(error.message)
+    },
+
+    async adminSetProRequest(id, action, days = 30) {
+      const { error } = await supabase.rpc('admin_set_pro_request', {
+        p_request: id,
+        p_action: action,
+        p_days: days,
+      })
+      if (error) throw new Error(error.message)
+    },
+
+    async adminSetPlatformAdmin(userId, enabled) {
+      const { error } = await supabase.rpc('admin_set_platform_admin', {
+        p_user: userId,
+        p_enabled: enabled,
+      })
+      if (error) throw new Error(error.message)
+    },
+
+    async sendAnnouncementPush(id) {
+      const { error } = await supabase.functions.invoke('send-push', {
+        body: { mode: 'announcement', announcementId: id },
+      })
+      if (!error) return 'sent'
+      // A 404/503 means the optional push stack is not set up; the feed still works.
+      if (/not found|404|503|not configured|VAPID|Failed to send/i.test(error.message)) return 'unconfigured'
+      return 'failed'
+    },
+
+    async reportClientError(row) {
+      const user = await requireUser()
+      const { error } = await supabase.from('client_errors').insert({
+        user_id: user.id,
+        mess_id: context?.messId ?? null,
+        message: row.message,
+        stack: row.stack,
+        route: row.route,
+        user_agent: row.userAgent,
+        app_version: row.appVersion,
+      })
+      if (error) throw new Error(error.message)
     },
 
     async setMessPro(input) {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
@@ -20,6 +20,7 @@ import { Button, Pill } from '../components/ui'
 import { LedgerPanel } from '../components/LedgerPanel'
 import { LanguageToggle } from '../components/LanguageToggle'
 import { useI18n } from '../lib/i18n'
+import { consumeDemoAutostart, enterDemoMode } from '../lib/backend'
 import { SCENE_COPY } from './landing/sceneCopy'
 
 export function SplashScreen() {
@@ -27,7 +28,7 @@ export function SplashScreen() {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-ink-50">
       <div className="flex flex-col items-center gap-3">
-        <img src="/logo.png" alt="Mess Mates" className="h-16 w-16 animate-float rounded-2xl" />
+        <img src="/logo.png" alt="MessGuild" className="h-16 w-16 animate-float rounded-2xl" />
         <p className="text-sm font-bold text-ink-500">{t('auth.splash')}</p>
       </div>
     </div>
@@ -40,6 +41,14 @@ export function AuthScreen() {
   const isDemo = backend.mode === 'demo'
   const [email, setEmail] = useState('')
   const [showEmail, setShowEmail] = useState(false)
+  const [terms, setTerms] = useState(false)
+
+  // One tap from the live sign-in card: the demo backend is selected on reload
+  // and this effect finishes the sign-in with the seeded sample mess.
+  useEffect(() => {
+    if (!isDemo || !consumeDemoAutostart()) return
+    void signInDemo()
+  }, [isDemo, signInDemo])
 
   const chips = [
     { icon: Utensils, label: t('auth.featureRate') },
@@ -70,7 +79,7 @@ export function AuthScreen() {
             />
             <span>
               <span className="block text-base font-extrabold leading-tight tracking-tight">
-                Mess Mates
+                MessGuild
               </span>
               <span className="block text-[11px] font-semibold text-brand-200/80">
                 {t('app.tagline')}
@@ -148,6 +157,23 @@ export function AuthScreen() {
               )}
             </div>
 
+            {!isDemo ? (
+              <label className="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border border-ink-100 bg-ink-50/60 px-3 py-2.5 text-[11px] leading-relaxed text-ink-600">
+                <input
+                  type="checkbox"
+                  checked={terms}
+                  onChange={(event) => setTerms(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-brand-600"
+                />
+                <span>
+                  {t('auth.termsAgree')}{' '}
+                  <Link to="/terms" className="font-bold text-brand-700 underline-offset-2 hover:underline">
+                    {t('legal.termsTitle')}
+                  </Link>
+                </span>
+              </label>
+            ) : null}
+
             {isDemo ? (
               <div className="space-y-3">
                 <Button className="w-full" size="lg" onClick={signInDemo} loading={busy}>
@@ -160,7 +186,13 @@ export function AuthScreen() {
               </div>
             ) : (
               <div className="space-y-3">
-                <Button className="w-full" size="lg" onClick={signInWithGoogle} loading={busy}>
+                <Button
+                  className="w-full"
+                  size="lg"
+                  disabled={!terms}
+                  onClick={signInWithGoogle}
+                  loading={busy}
+                >
                   <GoogleMark />
                   {t('auth.google')}
                 </Button>
@@ -180,7 +212,7 @@ export function AuthScreen() {
                     <Button
                       className="w-full"
                       variant="secondary"
-                      disabled={!email.includes('@')}
+                      disabled={!terms || !email.includes('@')}
                       onClick={() => signInWithEmail(email)}
                     >
                       <Mail className="h-4 w-4" /> {t('auth.sendLink')}
@@ -191,6 +223,11 @@ export function AuthScreen() {
                     <Mail className="h-4 w-4" /> {t('auth.useEmail')}
                   </Button>
                 )}
+
+                <Button className="w-full" variant="ghost" onClick={enterDemoMode}>
+                  <Gamepad2 className="h-4 w-4" /> {t('auth.exploreDemo')}
+                </Button>
+                <p className="text-center text-[10px] leading-relaxed text-ink-400">{t('auth.exploreDemoNote')}</p>
               </div>
             )}
 
@@ -261,9 +298,9 @@ export function OnboardingScreen() {
       <div className="mx-auto flex min-h-dvh max-w-4xl flex-col px-4 py-8">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <img src="/logo.png" alt="Mess Mates" className="h-10 w-10 rounded-xl object-cover" />
+            <img src="/logo.png" alt="MessGuild" className="h-10 w-10 rounded-xl object-cover" />
             <div>
-              <p className="text-sm font-extrabold text-ink-900">Mess Mates</p>
+              <p className="text-sm font-extrabold text-ink-900">MessGuild</p>
               <p className="text-[11px] text-ink-400">
                 {t('auth.welcome', { name: user?.full_name ?? '' })}
               </p>

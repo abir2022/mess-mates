@@ -1,6 +1,8 @@
 import type {
+  AdminOverview,
   BazarDuty,
   BazarExpense,
+  ContentReport,
   CycleTotals,
   DailyMeal,
   DepositRequest,
@@ -22,14 +24,16 @@ import type {
   MessMember,
   MessMessage,
   MonthlyCycle,
+  PlatformAnnouncement,
+  PlatformEvent,
   Poll,
   PollVote,
   Profile,
   Role,
-  SupportOverview,
   Workspace,
 } from './types'
 import type {
+  AnnouncementInput,
   Backend,
   BazarInput,
   DayMealInput,
@@ -38,6 +42,7 @@ import type {
   DutyInput,
   GamePatch,
   MealInput,
+  PlatformEventInput,
   PollInput,
   SettlementInput,
   SettlementRecordInput,
@@ -48,7 +53,7 @@ import { applyMove, createLudo, skipTurn, type LudoState } from './games/ludo'
 import { round2 } from './calc'
 import { monthLabelFor, todayISO } from './format'
 
-const STORAGE_KEY = 'messmates.demo.v1'
+const STORAGE_KEY = 'messguild.demo.v1'
 const DEMO_MONTH = monthLabelFor(new Date())
 
 interface DemoState {
@@ -77,6 +82,13 @@ interface DemoState {
   lookPolls?: GuildLookPoll[]
   /** Mess-vs-mess challenges (migration 012). */
   challenges?: MessChallenge[]
+  /** Play launch (migration 013). */
+  blocks?: string[]
+  reports?: ContentReport[]
+  proRequests?: { note: string; at: string; status?: 'new' | 'granted' | 'declined' }[]
+  /** Platform owner console (migration 014). */
+  announcements?: PlatformAnnouncement[]
+  events?: PlatformEvent[]
 }
 
 const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 9)}`
@@ -111,11 +123,11 @@ interface PersonSeed {
 }
 
 const people: PersonSeed[] = [
-  { id: 'u-abir', name: 'Abir Hossain', email: 'abir@messmates.app', role: 'admin', frame: 'ring', isPro: false, xp: 340, breakfast: 1, lunch: 1, dinner: 1 },
-  { id: 'u-rakib', name: 'Rakib Hasan', email: 'rakib@messmates.app', role: 'manager', frame: 'gold', isPro: false, xp: 260, breakfast: 0.5, lunch: 1, dinner: 1 },
-  { id: 'u-tanvir', name: 'Tanvir Ahmed', email: 'tanvir@messmates.app', role: 'member', frame: 'neon', isPro: false, xp: 180, breakfast: 1, lunch: 1, dinner: 1 },
-  { id: 'u-sajid', name: 'Sajid Karim', email: 'sajid@messmates.app', role: 'member', frame: 'ring', isPro: false, xp: 120, breakfast: 0.5, lunch: 1, dinner: 1 },
-  { id: 'u-nayeem', name: 'Nayeem Chowdhury', email: 'nayeem@messmates.app', role: 'member', frame: 'flame', isPro: false, xp: 90, breakfast: 1, lunch: 1, dinner: 1 },
+  { id: 'u-abir', name: 'Abir Hossain', email: 'abir@messguild.app', role: 'admin', frame: 'ring', isPro: false, xp: 340, breakfast: 1, lunch: 1, dinner: 1 },
+  { id: 'u-rakib', name: 'Rakib Hasan', email: 'rakib@messguild.app', role: 'manager', frame: 'gold', isPro: false, xp: 260, breakfast: 0.5, lunch: 1, dinner: 1 },
+  { id: 'u-tanvir', name: 'Tanvir Ahmed', email: 'tanvir@messguild.app', role: 'member', frame: 'neon', isPro: false, xp: 180, breakfast: 1, lunch: 1, dinner: 1 },
+  { id: 'u-sajid', name: 'Sajid Karim', email: 'sajid@messguild.app', role: 'member', frame: 'ring', isPro: false, xp: 120, breakfast: 0.5, lunch: 1, dinner: 1 },
+  { id: 'u-nayeem', name: 'Nayeem Chowdhury', email: 'nayeem@messguild.app', role: 'member', frame: 'flame', isPro: false, xp: 90, breakfast: 1, lunch: 1, dinner: 1 },
 ]
 
 function seedMonth(
@@ -182,6 +194,48 @@ function seedMonth(
   }))
 
   return { meals, bazar, utilities, deposits }
+}
+
+// Sample owner-console content so the dashboard feed is visible in demo mode.
+function demoAnnouncements(): PlatformAnnouncement[] {
+  return [
+    {
+      id: 'announcement-launch',
+      title: 'MessGuild is free while we launch',
+      body: 'Pro tools are open to every mess during the early-access period. No payment, no trial timer — just tell us how it goes.',
+      audience: 'everyone',
+      mess_id: null,
+      pinned: true,
+      published: true,
+      created_at: hoursAgo(30),
+    },
+    {
+      id: 'announcement-leaderboard',
+      title: 'Weekly guild points reset on Sunday',
+      body: 'This week’s guild points close at midnight on Sunday. Finish your matches before then.',
+      audience: 'everyone',
+      mess_id: null,
+      pinned: false,
+      published: true,
+      created_at: hoursAgo(8),
+    },
+  ]
+}
+
+function demoEvents(): PlatformEvent[] {
+  return [
+    {
+      id: 'event-ludo-cup',
+      title: 'Inter-mess Ludo Cup',
+      description: 'Open to every mess. Bring a team of four and play for the season badge.',
+      starts_at: `${daysFromToday(5)}T20:00:00.000Z`,
+      ends_at: `${daysFromToday(5)}T23:00:00.000Z`,
+      location: 'Online — MessGuild app',
+      mess_id: null,
+      published: true,
+      created_at: hoursAgo(12),
+    },
+  ]
 }
 
 function seedState(): DemoState {
@@ -294,6 +348,8 @@ function seedState(): DemoState {
   return {
     signedIn: false,
     profile: profiles[0],
+    announcements: demoAnnouncements(),
+    events: demoEvents(),
     mess: {
       id: 'mess-chittagong',
       name: 'Chittagong Boys Mess',
@@ -545,6 +601,8 @@ function seedState(): DemoState {
 function normalize(parsed: DemoState): DemoState {
   return {
     ...parsed,
+    announcements: parsed.announcements ?? demoAnnouncements(),
+    events: parsed.events ?? demoEvents(),
     members: (parsed.members ?? []).map((member) => ({
       ...member,
       display_name: member.display_name ?? '',
@@ -672,6 +730,8 @@ export function createDemoBackend(): Backend {
     depositRequests: state.depositRequests,
     settlements: state.settlements,
     joinRequests: state.joinRequests ?? [],
+    announcements: state.announcements ?? [],
+    events: state.events ?? [],
   })
 
   const resetIfNeeded = () => {
@@ -827,6 +887,90 @@ export function createDemoBackend(): Backend {
       state.profile = { ...state.profile, ...patch }
       const member = state.members.find((entry) => entry.user_id === state.profile.id)
       if (member) member.profile = state.profile
+      persist()
+    },
+
+    async requestProAccess(note) {
+      state.proRequests = state.proRequests ?? []
+      if (state.proRequests.some((entry) => entry.note === (note ?? ''))) return
+      state.proRequests.push({ note: note ?? '', at: new Date().toISOString() })
+      persist()
+    },
+
+    async proRequestStatus() {
+      return state.proRequests?.length ? 'new' : null
+    },
+
+    async acceptTerms() {
+      state.profile.terms_accepted_at = new Date().toISOString()
+      persist()
+    },
+
+    async deleteAccount() {
+      state.signedIn = false
+      state.profile.deleted_at = new Date().toISOString()
+      persist()
+    },
+
+    async reportContent(input) {
+      state.reports = state.reports ?? []
+      if (
+        state.reports.some(
+          (entry) =>
+            entry.status === 'open' &&
+            entry.target_type === input.targetType &&
+            entry.target_id === input.targetId,
+        )
+      ) {
+        return
+      }
+      state.reports.push({
+        id: uid('report'),
+        mess_id: state.mess.id,
+        reporter_id: state.profile.id,
+        target_type: input.targetType,
+        target_id: input.targetId,
+        target_user_id: input.targetUserId ?? null,
+        reason: input.reason,
+        details: input.details ?? '',
+        status: 'open',
+        created_at: new Date().toISOString(),
+        resolved_by: null,
+        resolved_at: null,
+      })
+      persist()
+    },
+
+    async blockUser(userId) {
+      state.blocks = state.blocks ?? []
+      if (!state.blocks.includes(userId)) state.blocks.push(userId)
+      persist()
+    },
+
+    async unblockUser(userId) {
+      state.blocks = (state.blocks ?? []).filter((id) => id !== userId)
+      persist()
+    },
+
+    async loadBlocks() {
+      return state.blocks ?? []
+    },
+
+    async loadReports() {
+      return (state.reports ?? [])
+        .filter((entry) => entry.status === 'open')
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    },
+
+    async resolveReport(id, action) {
+      const report = (state.reports ?? []).find((entry) => entry.id === id)
+      if (!report) throw new Error('That report no longer exists.')
+      if (action === 'remove' && report.target_type === 'message') {
+        state.messages = state.messages.filter((message) => message.id !== report.target_id)
+      }
+      report.status = action === 'remove' ? 'actioned' : 'dismissed'
+      report.resolved_by = state.profile.id
+      report.resolved_at = new Date().toISOString()
       persist()
     },
 
@@ -1869,27 +2013,148 @@ export function createDemoBackend(): Backend {
       return true
     },
 
-    async loadSupportOverview(): Promise<SupportOverview> {
+    async adminOverview(): Promise<AdminOverview> {
       const latest = [...state.cycles].sort((a, b) => b.month_label.localeCompare(a.month_label))[0] ?? null
+      const users = state.members.map((member) => ({
+        id: member.user_id,
+        full_name: member.profile.full_name,
+        email: member.profile.email,
+        created_at: new Date(0).toISOString(),
+        terms_accepted_at: member.profile.terms_accepted_at ?? null,
+        deleted_at: member.profile.deleted_at ?? null,
+        mess_count: member.status === 'active' ? 1 : 0,
+        is_platform_admin: member.user_id === state.profile.id,
+      }))
+      const proRequests = (state.proRequests ?? []).map((entry, index) => ({
+        id: `pro-${index}`,
+        mess_id: state.mess.id,
+        mess_name: state.mess.name,
+        user_id: state.profile.id,
+        user_name: state.profile.full_name,
+        user_email: state.profile.email,
+        note: entry.note,
+        status: entry.status ?? 'new',
+        created_at: entry.at,
+      }))
       return {
         allowed: true,
+        users,
         messes: [
           {
             id: state.mess.id,
             name: state.mess.name,
             invite_code: state.mess.invite_code,
+            member_count: state.members.filter((member) => member.status === 'active').length,
             is_pro_mess: state.mess.is_pro_mess,
             pro_until: state.mess.pro_until ?? null,
-            pro_plan: state.mess.pro_plan ?? null,
-            pro_reference: state.mess.pro_reference ?? null,
-            member_count: state.members.filter((member) => member.status === 'active').length,
             cycle_label: latest?.month_label ?? null,
             cycle_status: latest?.status ?? null,
+            open_reports: (state.reports ?? []).filter((report) => report.status === 'open').length,
             created_at: new Date(0).toISOString(),
           },
         ],
-        errors: [],
+        reports: state.reports ?? [],
+        pro_requests: proRequests,
+        announcements: state.announcements ?? [],
+        events: state.events ?? [],
       }
+    },
+
+    async adminSaveAnnouncement(input: AnnouncementInput) {
+      state.announcements = state.announcements ?? []
+      const now = new Date().toISOString()
+      const id = input.id ?? uid('announcement')
+      const row: PlatformAnnouncement = {
+        id,
+        title: input.title.trim().slice(0, 120),
+        body: input.body.trim().slice(0, 2000),
+        audience: input.audience,
+        mess_id: input.audience === 'mess' ? input.messId ?? state.mess.id : null,
+        mess_name: input.audience === 'mess' ? state.mess.name : null,
+        pinned: input.pinned ?? false,
+        published: input.published ?? true,
+        created_at: now,
+      }
+      const index = state.announcements.findIndex((entry) => entry.id === id)
+      if (index >= 0) state.announcements[index] = row
+      else state.announcements.unshift(row)
+      persist()
+      return id
+    },
+
+    async adminDeleteAnnouncement(id) {
+      state.announcements = (state.announcements ?? []).filter((entry) => entry.id !== id)
+      persist()
+    },
+
+    async adminSaveEvent(input: PlatformEventInput) {
+      state.events = state.events ?? []
+      const now = new Date().toISOString()
+      const id = input.id ?? uid('event')
+      const row: PlatformEvent = {
+        id,
+        title: input.title.trim().slice(0, 120),
+        description: (input.description ?? '').slice(0, 2000),
+        starts_at: input.startsAt,
+        ends_at: input.endsAt ?? null,
+        location: (input.location ?? '').slice(0, 200),
+        mess_id: input.messId ?? null,
+        mess_name: input.messId === state.mess.id ? state.mess.name : null,
+        published: input.published ?? true,
+        created_at: now,
+      }
+      const index = state.events.findIndex((entry) => entry.id === id)
+      if (index >= 0) state.events[index] = row
+      else state.events.unshift(row)
+      persist()
+      return id
+    },
+
+    async adminDeleteEvent(id) {
+      state.events = (state.events ?? []).filter((entry) => entry.id !== id)
+      persist()
+    },
+
+    async adminResolveReport(id, action) {
+      const report = (state.reports ?? []).find((entry) => entry.id === id)
+      if (!report) throw new Error('Report not found')
+      if (report.status !== 'open') throw new Error('That report was already handled.')
+      if (action === 'remove' && report.target_type === 'message') {
+        state.messages = state.messages.filter((message) => message.id !== report.target_id)
+      }
+      report.status = action === 'remove' ? 'actioned' : 'dismissed'
+      report.resolved_by = state.profile.id
+      report.resolved_at = new Date().toISOString()
+      persist()
+    },
+
+    async adminSetProRequest(id, action, days = 30) {
+      const index = Number(id.replace('pro-', ''))
+      const entry = state.proRequests?.[index]
+      if (!entry) throw new Error('That request no longer exists.')
+      if ((entry.status ?? 'new') !== 'new') throw new Error('That request was already handled.')
+      entry.status = action === 'grant' ? 'granted' : 'declined'
+      if (action === 'grant') {
+        state.mess.is_pro_mess = true
+        state.mess.pro_until = new Date(Date.now() + days * 86400_000).toISOString()
+        state.mess.pro_plan = 'early-access'
+        state.mess.pro_reference = 'admin-grant'
+      }
+      persist()
+    },
+
+    async adminSetPlatformAdmin(userId, enabled) {
+      if (!enabled && userId === state.profile.id) {
+        throw new Error('You cannot remove your own owner access.')
+      }
+    },
+
+    async sendAnnouncementPush() {
+      return 'unconfigured' as const
+    },
+
+    async reportClientError() {
+      // Demo data lives on this device only; there is no server to log to.
     },
 
     async setMessPro({ messId, until, plan, reference }) {

@@ -7,6 +7,7 @@ import type { GameRoom } from '../lib/types'
 import { timeAgo } from '../lib/format'
 import { START_FEN } from '../lib/chess'
 import { memberName } from '../lib/ledger'
+import { useI18n } from '../lib/i18n'
 
 export { START_FEN }
 
@@ -27,6 +28,7 @@ const glyphs: Record<string, string> = {
 
 export function ChessGame({ room }: { room: GameRoom }) {
   const { ws, user, backend, run, busy, refresh } = useApp()
+  const { t } = useI18n()
   const [fen, setFen] = useState<string>(String(room.state.fen ?? START_FEN))
   const [history, setHistory] = useState<string[]>(Array.isArray(room.state.history) ? (room.state.history as string[]) : [])
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(
@@ -93,7 +95,7 @@ export function ChessGame({ room }: { room: GameRoom }) {
       })
       if (isMate) await backend.awardGame(room.id)
     })
-    if (!ok) setError('Could not sync the move. Try refreshing the board.')
+    if (!ok) setError(t('chess.couldNotSync'))
   }
 
   const onSquare = (square: Square) => {
@@ -123,7 +125,7 @@ export function ChessGame({ room }: { room: GameRoom }) {
       setFen(START_FEN)
       setHistory([])
       setLastMove(null)
-    }, 'New board ready')
+    }, t('chess.newBoard'))
 
   const boardRows = [0, 1, 2, 3, 4, 5, 6, 7].map((row) =>
     [0, 1, 2, 3, 4, 5, 6, 7].map((col) => {
@@ -138,13 +140,16 @@ export function ChessGame({ room }: { room: GameRoom }) {
     }),
   )
 
+  const side = turn === 'w' ? t('chess.white') : t('chess.black')
   const statusText = chess.isCheckmate()
-    ? `Checkmate — ${nameOf(room.winner_user_id) ?? 'winner'} takes it`
+    ? t('chess.checkmate', { name: nameOf(room.winner_user_id) ?? t('chess.winner') })
     : chess.isStalemate()
-      ? 'Stalemate — draw'
+      ? t('chess.stalemate')
       : finished
-        ? 'Game over'
-        : `${turn === 'w' ? 'White' : 'Black'} to move${chess.inCheck() ? ' · check!' : ''}`
+        ? t('chess.over')
+        : chess.inCheck()
+          ? t('chess.inCheck', { side })
+          : t('chess.toMove', { side })
 
   return (
     <div className="space-y-3">
@@ -155,20 +160,20 @@ export function ChessGame({ room }: { room: GameRoom }) {
         </div>
         <div className="flex items-center gap-1">
           <button onClick={() => setFlipped((value) => !value)} className="rounded-lg px-2 py-1 text-[10px] font-bold text-ink-500 hover:bg-ink-100">
-            Flip
+            {t('chess.flip')}
           </button>
           <button
             onClick={() => refresh()}
             className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-ink-500 hover:bg-ink-100"
           >
-            <RefreshCw className="h-3 w-3" /> Sync
+            <RefreshCw className="h-3 w-3" /> {t('chess.sync')}
           </button>
           <button
             onClick={reset}
             disabled={busy}
             className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-ink-500 hover:bg-ink-100"
           >
-            <RotateCcw className="h-3 w-3" /> New
+            <RotateCcw className="h-3 w-3" /> {t('chess.new')}
           </button>
         </div>
       </div>
@@ -214,9 +219,9 @@ export function ChessGame({ room }: { room: GameRoom }) {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-500">
-        <span>Hot-seat: pass the device after each turn. Moves sync to the room so a mate can continue remotely.</span>
+        <span>{t('chess.hotseat')}</span>
         <span className="inline-flex items-center gap-1 font-semibold">
-          <Flag className="h-3 w-3" /> {history.length} moves
+          <Flag className="h-3 w-3" /> {t('chess.moves', { count: history.length })}
         </span>
       </div>
 
@@ -233,11 +238,11 @@ export function ChessGame({ room }: { room: GameRoom }) {
 
       {room.points_awarded ? (
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
-          🏆 +25 guild points and +10 XP already awarded for this room.
+          {t('chess.awarded')}
         </p>
       ) : null}
       {error ? <p className="rounded-lg bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-600">{error}</p> : null}
-      <p className="text-right text-[10px] text-ink-300">Last sync {timeAgo(room.updated_at)}</p>
+      <p className="text-right text-[10px] text-ink-300">{t('chess.lastSync', { time: timeAgo(room.updated_at) })}</p>
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Crown, Image, LogOut, ShieldCheck, Sparkles, Trophy, Users } from 'lucide-react'
+import { Ban, Check, Crown, Image, LogOut, ShieldCheck, Sparkles, Trash2, Trophy, Users } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { useMonetization } from './Monetization'
 import { GuildLooks } from './GuildLooks'
@@ -33,6 +33,10 @@ export function AccountSheet({
   const [fullName, setFullName] = useState('')
   const [messName, setMessName] = useState('')
   const [photo, setPhoto] = useState('')
+  const [blocks, setBlocks] = useState<string[]>([])
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
   const member = ws?.members.find((entry) => entry.user_id === user?.id)
 
@@ -46,7 +50,13 @@ export function AccountSheet({
     setFullName(user.full_name)
     setMessName(member?.display_name ?? '')
     setPhoto(member?.avatar_url ?? user.avatar_url ?? '')
-  }, [open, user, member])
+    setConfirmDelete(false)
+    setDeleteError(null)
+    backend
+      .loadBlocks()
+      .then(setBlocks)
+      .catch(() => setBlocks([]))
+  }, [open, user, member, backend])
 
   if (!ws || !user) return null
 
@@ -191,7 +201,7 @@ export function AccountSheet({
                         : 'border-ink-200 hover:border-brand-300'
                     }`}
                   >
-                    <span className="text-[11px] font-bold text-ink-700">{frame.label}</span>
+                    <span className="text-[11px] font-bold text-ink-700">{t(frame.label)}</span>
                     {frame.premium && !isPro ? (
                       <Pill tone="gold">
                         <Crown className="h-2.5 w-2.5" /> {t('dash.pro')}
@@ -225,6 +235,87 @@ export function AccountSheet({
               </div>
             </div>
 
+            {blocks.length > 0 ? (
+              <div className="rounded-xl border border-ink-100 bg-white p-3">
+                <p className="flex items-center gap-1.5 text-[11px] font-bold text-ink-700">
+                  <Ban className="h-3.5 w-3.5" /> {t('account.blocked')}
+                </p>
+                <p className="mt-0.5 text-[10px] leading-relaxed text-ink-400">{t('mod.unblockHint')}</p>
+                <div className="mt-2 space-y-1.5">
+                  {blocks.map((id) => {
+                    const blocked = ws.members.find((entry) => entry.user_id === id)
+                    return (
+                      <div key={id} className="flex items-center justify-between gap-2 rounded-lg bg-ink-50 px-2.5 py-1.5">
+                        <span className="truncate text-[11px] font-semibold text-ink-700">
+                          {blocked ? memberName(blocked) : 'Member'}
+                        </span>
+                        <button
+                          type="button"
+                          className="min-h-11 shrink-0 rounded-lg px-2 text-[11px] font-bold text-brand-700 hover:bg-brand-50"
+                          onClick={() => {
+                            void run(() => backend.unblockUser(id), t('account.saved')).then(() =>
+                              setBlocks((current) => current.filter((entry) => entry !== id)),
+                            )
+                          }}
+                        >
+                          {t('account.unblock')}
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="rounded-xl border border-ink-100 bg-white p-3">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold text-ink-700">
+                <Trash2 className="h-3.5 w-3.5" /> {t('account.deleteTitle')}
+              </p>
+              <p className="mt-0.5 text-[10px] leading-relaxed text-ink-500">{t('account.deleteBody')}</p>
+              {confirmDelete ? (
+                <div className="mt-2 space-y-2">
+                  <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[10px] font-semibold text-rose-700">
+                    {t('account.deleteHint')}
+                  </p>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      className="flex-1"
+                      loading={deleting}
+                      onClick={async () => {
+                        setDeleting(true)
+                        setDeleteError(null)
+                        try {
+                          await backend.deleteAccount()
+                          onClose()
+                          await signOut()
+                        } catch (err) {
+                          setDeleteError(err instanceof Error ? err.message : 'Could not delete the account.')
+                        } finally {
+                          setDeleting(false)
+                        }
+                      }}
+                    >
+                      {t('account.deleteConfirm')}
+                    </Button>
+                    <Button variant="secondary" size="sm" className="flex-1" onClick={() => setConfirmDelete(false)}>
+                      {t('common.cancel')}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Button variant="secondary" size="sm" className="mt-2 w-full" onClick={() => setConfirmDelete(true)}>
+                  <Trash2 className="h-3.5 w-3.5" /> {t('account.deleteTitle')}
+                </Button>
+              )}
+              {deleteError ? (
+                <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[10px] font-semibold text-rose-700">
+                  {deleteError}
+                </p>
+              ) : null}
+            </div>
+
             <div className="rounded-xl border border-rose-100 bg-rose-50/60 p-3">
               <p className="flex items-center gap-1.5 text-[11px] font-bold text-rose-700">
                 <ShieldCheck className="h-3.5 w-3.5" /> {t('common.signOut')}
@@ -256,7 +347,7 @@ export function AccountSheet({
                     <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-white/60">{t('account.guild')}</p>
                     <p className="truncate text-base font-extrabold leading-tight">{ws.mess.name}</p>
                     <p className="text-[11px] text-white/70">
-                      {guildBanners.find((banner) => banner.id === ws.mess.guild_banner)?.label ?? ws.mess.guild_banner}
+                      {t(guildBanners.find((banner) => banner.id === ws.mess.guild_banner)?.label ?? 'banner.midnight')}
                     </p>
                   </div>
                 </div>

@@ -1,5 +1,5 @@
 -- ============================================================================
--- Mess Mates — 007 governance, payment requests, error log
+-- MessGuild — 007 governance, payment requests, error log
 -- Run once in the Supabase SQL editor after 001–006. Idempotent.
 --
 -- The rules implemented here are the ones the mess asked for:

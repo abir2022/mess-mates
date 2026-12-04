@@ -1,6 +1,6 @@
 # send-push
 
-Web Push for Mess Mates. The browser subscribes with the VAPID public key; this
+Web Push for MessGuild. The browser subscribes with the VAPID public key; this
 function sends with the private key. Reminders are de-duplicated per person,
 per kind, per Dhaka day in `public.push_deliveries` (migration 010).
 
@@ -30,8 +30,14 @@ per kind, per Dhaka day in `public.push_deliveries` (migration 010).
 4. Deploy:
 
    ```bash
-   supabase functions deploy send-push
+   supabase functions deploy send-push --no-verify-jwt
    ```
+
+   `--no-verify-jwt` is required. The scheduled run authenticates with
+   `PUSH_TRIGGER_SECRET`, which is not a JWT, so the Supabase gateway's default
+   JWT check would reject it with 401 before the function runs. The function
+   checks the trigger secret itself, and verifies a signed-in user with
+   `auth.getUser()` on the announcement path.
 
 5. Add the same values as GitHub repository secrets so the schedule can call it:
 

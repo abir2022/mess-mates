@@ -1,4 +1,4 @@
-# Mess Mates — Project Handbook
+# MessGuild — Project Handbook
 
 > The single source of truth for engineers taking over this project: what it is, how it is built, how the pieces fit, how to run and deploy it, and what is still missing.
 >
@@ -8,7 +8,7 @@
 
 ## 1. What the product is
 
-**Mess Mates** is a mobile-first PWA for shared bachelor messes and hostels in Bangladesh. A mess is a group of people who pool money, buy groceries ("bazar"), cook and share monthly costs. Mess Mates replaces the notebook + WhatsApp + calculator workflow with:
+**MessGuild** is a mobile-first PWA for shared bachelor messes and hostels in Bangladesh. A mess is a group of people who pool money, buy groceries ("bazar"), cook and share monthly costs. MessGuild replaces the notebook + WhatsApp + calculator workflow with:
 
 - **Meal accounting** — breakfast / lunch / dinner / guest meals per member, per day.
 - **Bazar ledger** — grocery expenses with buyer, amount, items and manager approval.
@@ -85,7 +85,7 @@ No CSS framework beyond Tailwind, no component library, no i18n library, no glob
 ## 4. Repository layout
 
 ```
-Mess Mates App/
+MessGuild App/
 ├─ index.html                     App shell, fonts, PWA manifest link, theme colour
 ├─ PROJECT.md                     This handbook
 ├─ package.json / bun.lock        Scripts and pinned deps
@@ -270,9 +270,11 @@ For a cycle:
 totalMeals   = Σ (breakfast + lunch + dinner + guest_meals) for all logs in the cycle
 totalBazar   = Σ amount of bazar rows with status = 'approved'      (pending excluded)
 totalUtilities = Σ total_amount of fixed utilities
-activeMembers  = members with status = 'active'
+roster         = cycleRoster(cycle): members with a meal, deposit, approved bazar or
+                 approved settlement in this cycle, plus active members who joined
+                 (Dhaka calendar) on or before this cycle's month
 mealRate     = totalMeals > 0 ? round(totalBazar / totalMeals, 2) : 0
-utilityShare = round(totalUtilities / activeMembers, 2)
+utilityShare = round(totalUtilities / roster, 2)
 
 memberMeals  = Σ that member's four meal fields
 mealCost     = round(memberMeals × mealRate, 2)
@@ -288,7 +290,7 @@ balance      = round(deposits + carried − payable, 2)
 - Carry-forward is recursive over earlier months (`carriedBalances`), so unpaid dues compound; `carryForward: false` is used internally to compute each month in isolation.
 - Bazar paid by a member is **not** added to their balance directly; it funds the pool through the meal rate, and the dashboard shows `bazarPaid` separately.
 - All money is rounded to 2 decimals with `round2`; meal quantities are rounded to 0.5 in the client and stored as `numeric(6,2)`.
-- A member leaving mid-month stops being included in `activeMembers`/utility split, but their meals and deposits remain in the cycle history.
+- A member who leaves stays in the roster of every month they have activity in, including the month they left, so they keep their meal cost and utility share there. A member who joins later never enters an earlier month's roster.
 
 ### Meal lock
 
@@ -397,7 +399,7 @@ Managers also get "Remind all" which composes a WhatsApp message listing every d
 
 | Format | Code | Contents |
 |---|---|---|
-| JSON backup | `lib/export.ts → downloadWorkspace` | Entire workspace, `app: "mess-mates"`, `schema: 1`, `exportedAt` |
+| JSON backup | `lib/export.ts → downloadWorkspace` | Entire workspace, `app: "messguild"`, `schema: 1`, `exportedAt` |
 | CSV | `lib/export.ts → downloadSettlementCsv` | Selected cycle settlement, UTF-8 BOM for Excel/Bangla, RFC 4180 quoting |
 | PDF | `lib/pdf.ts` | A4 settlement statement, multi-page, BDT fallback |
 | Print | `Settlement.tsx` + print CSS | Browser print dialog |
@@ -405,7 +407,7 @@ Managers also get "Remind all" which composes a WhatsApp message listing every d
 ### 8.9 PWA, offline and updates
 
 - `public/manifest.webmanifest`: standalone, portrait, theme `#0d6963`, 500×500 icons.
-- `public/sw.js` (`mess-mates-v2`): caches the shell on install, `skipWaiting` + `clients.claim`, network-first for same-origin GETs, caches only real same-origin 200s, skips `/auth/` and `/rest/`, offline fallback to cached request then `index.html`. It does **not** cache Supabase API responses.
+- `public/sw.js` (`messguild-v2`): caches the shell on install, `skipWaiting` + `clients.claim`, network-first for same-origin GETs, caches only real same-origin 200s, skips `/auth/` and `/rest/`, offline fallback to cached request then `index.html`. It does **not** cache Supabase API responses.
 - `lib/pwa.ts`: registers only in production builds; detects a waiting/installed worker and emits `mm-pwa-update`; checks for updates when the tab becomes visible and hourly. `Layout` shows a "New version ready — Reload / Later" banner.
 - **Offline writes** (`lib/outbox.ts` + `createOfflineBackend`): when offline or a network error occurs, replayable writes are queued in `localStorage` (`mm_outbox_v1`, max 250), optimistically applied to the cached workspace (`mm_workspace_cache_v1`), and replayed in order on `online`/manual sync. Max 3 attempts for non-network failures; a still-offline failure does not consume an attempt. Queued operations: meals, bazar add/status/delete, utilities add/delete, deposits add/delete, duty add/update/delete, polls create/delete/vote, messages, profile patch, mess patch. **Not queued:** auth, create/join mess, role changes, member removal, cycles, games, storage uploads.
 - Offline banner in `Layout` shows connection state and queue length, with a Sync now button.
@@ -452,7 +454,10 @@ You need a Supabase account and project. The existing project ref is `eyzjjtyujy
    10. `supabase/migrations/010_scale_and_support.sql` — hot-path indexes, `cycle_totals`, platform admins, the support console RPCs and `push_deliveries`.
    11. `supabase/migrations/011_games.sql` — widens `game_type` for Hand Cricket and Ludo, adds server-rolled dice (`game_roll`), server-validated moves (`game_move`, `game_pass`) with a Ludo board guard trigger, the atomic `game_finish` that reads its winner from the recorded board, and hardens `award_game_win` so a room with no winner pays nobody.
    12. `supabase/migrations/012_guild_looks_and_challenges.sql` — member-voted guild appearance (`guild_look_open`, `guild_look_vote`, `guild_look_apply`) and mess-vs-mess Ludo challenges (`create_mess_challenge`, `accept_mess_challenge`, `decline_mess_challenge`, `my_challenges`) with strict same-mess roster checks and cross-mess `game_room_player` access.
-   > **Current live project (verified 29 Nov 2026):** `010`, `011` and `012` are applied — `cycle_totals`, `game_roll`, `guild_look_open` and `my_challenges` all exist and answer with their own errors rather than “function not found”. The deployed client from 27 Nov predates them, so the dashboard totals, support console, Ludo, guild voting and challenges are live at the database but not yet in the browser bundle. Three live security findings (anonymous leaderboard reads, the `join_mess` approval bypass and anonymous `client_errors` writes) plus the Google Play gap list are in [`AUDIT.md`](AUDIT.md).
+   13. `supabase/migrations/013_play_launch.sql` — Play launch: closes the anon leaderboard read, the `join_mess` bypass and anonymous `client_errors` writes; adds terms acceptance, free Pro early-access requests (`pro_requests`), content reports and the admin moderation queue, user blocks, and self-service account deletion that leaves every mess and revokes the sign-in identity (sessions, refresh tokens, OAuth identities, email scrub and ban) while keeping an anonymous profile tombstone for settled records.
+   14. `supabase/migrations/014_platform_admin.sql` — owner console: platform announcements, events, moderation and Pro grants.
+   15. `supabase/migrations/015_ledger_integrity.sql` — closes direct-write holes and repairs 006's `protect_pro_flag()` (which failed on profile and mess updates): deposits are manager-only (members use `request_deposit`), a buyer cannot approve their own bazar, members cannot re-key a meal/bazar row to another member, month or day, messes can only be created through `create_mess`, `guild_points`/Pro/`xp_points`/`email` are not client-writable, push subscriptions must belong to a mess the user is in, and the platform owner is re-seeded from the **verified `auth.users` email** (removing any owner row seeded from a forged `profiles.email`). Run it right after 014; it needs no client change.
+   > **Current live project (verified 29 Nov 2026):** `010`, `011` and `012` are applied — `cycle_totals`, `game_roll`, `guild_look_open` and `my_challenges` all exist and answer with their own errors rather than “function not found”. The 27 Nov client predates them; the current bundle from 29 Nov includes them. **`013` is written but not yet applied**: run it before the next deploy, because terms acceptance, free Pro requests, reports, blocks and self-service deletion depend on it. The three live security findings it closes are detailed in [`AUDIT.md`](AUDIT.md); the Play submission steps are in [`PLAY_RELEASE.md`](PLAY_RELEASE.md).
 3. **Auth → Providers → Google**: enable, add the Google client ID/secret from Google Cloud Console. Authorised redirect URI in Google Cloud: `https://<project-ref>.supabase.co/auth/v1/callback`.
 4. **Auth → URL Configuration**:
    - Site URL: `https://mess-mates.vercel.app`
@@ -485,7 +490,7 @@ npm run dev
 
 - Dev server is pinned to `127.0.0.1:5273` in `vite.config.ts` (override with `npm run dev -- --port 5199`).
 - Demo sign-in needs no credentials; the seeded mess is "Chittagong Boys Mess", invite code `MM7K2Q`, two cycles, 5 members, meals/bazar/utilities/deposits/polls/duty/games.
-- Demo state lives in `localStorage` under `messmates.demo.v1`; reset from Hub → Settings → Reset demo data.
+- Demo state lives in `localStorage` under `messguild.demo.v1`; reset from Hub → Settings → Reset demo data.
 - Service worker is **not** registered in dev (`import.meta.env.PROD`), so PWA update behaviour must be tested against a production build (`npm run build && npm run preview`) or Vercel.
 - Tests are fast and pure; they do not touch Supabase or the DOM.
 
@@ -501,21 +506,60 @@ There is **no ESLint/Prettier config, no CI workflow, no E2E/browser test suite,
 
 ---
 
-## 12. Deployment (Vercel)
+## 12. Deployment (Cloudflare Pages)
 
-- Repo: `github.com/abir2022/mess-mates` (branch `main`).
-- Vercel project: `abir2022s-projects/mess-mates` → `https://mess-mates.vercel.app`.
-- Framework preset: **Vite**. Build command `npm run build`, output `dist`, install `npm install` (lockfile `bun.lock` also present).
-- No `vercel.json` is needed: the app is a static SPA with HashRouter, so deep links never hit the server.
-- Environment variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` are configured in Vercel for Production (and Preview if desired). Changing them requires a redeploy.
-- Pushing `main` triggers a production deploy. Preview deployments get their own `*.vercel.app` URL; add that URL to Supabase redirect URLs if you sign in from a preview.
+The app is a static SPA (Vite build → `dist/`), so hosting is a file drop: no adapter, no
+Worker, no server route. Cloudflare Pages Free is enough (unlimited static requests and
+bandwidth). Supabase stays the backend; only the web host changes.
+
+- Repo: `github.com/abir2022/messguild` (branch `main`).
+- Pages project: connect the repo, production branch `main`, build command `npm run build`,
+  output directory `dist`, framework preset **Vite**, Node 20+.
+- Environment variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (plus the
+  optional `VITE_SUPPORT_*`, `VITE_VAPID_PUBLIC_KEY`, `VITE_APP_VERSION`) go in
+  **Pages → Settings → Variables and secrets** for Production and Preview. They are baked
+  into the bundle at build time, so changing one needs a new deploy.
+- `public/_headers` carries the security headers, the CSP and `immutable` caching for
+  `/assets/*`; `public/_redirects` answers the four native paths `App.tsx` reads from
+  `window.location.pathname` (`/privacy`, `/terms`, `/delete-account`, `/signin`). Vite copies
+  both into `dist/` and Pages parses them from the output root — a `_headers` left in the repo
+  root or read from `public/` at deploy time is silently ignored. There is no catch-all rule,
+  so a missing asset still returns 404 instead of HTML.
+- `HashRouter` means every in-app route is `/#/…` and never hits the host; only the four native
+  paths above need a rule.
+- Preview deployments get `<hash>.<project>.pages.dev`. If you sign in from a preview, add that
+  origin to Supabase redirect URLs first.
+- `vercel.json` and the Vercel project are still live while the Pages URL is being verified.
+  Keep `vercel.json` until the cutover is checked, otherwise the next Vercel deploy loses the
+  CSP and headers. Delete it (and the Vercel project) in the last cutover step.
 - `.vercel/` is git-ignored and local-only.
 
-**Release checklist**
+**Cutover checklist**
+
+1. `npm run typecheck && bun test && npm run build && bun audit --audit-level=high`
+2. Create the Pages project, connect the repo, set the variables above, deploy `main`.
+3. In Supabase → Auth → URL Configuration, set Site URL and add `https://<new-origin>/**`
+   to Redirect URLs (keep the `http://127.0.0.1:5273/**` local entries). In Google Cloud →
+   OAuth client, add the new origin to Authorized JavaScript origins; the Authorized redirect
+   URI stays `https://<project-ref>.supabase.co/auth/v1/callback`.
+4. Check the headers on the live Pages URL: `curl -I https://<new-origin>/` must show the CSP,
+   HSTS and `X-Frame-Options`, and `curl -I https://<new-origin>/assets/<file>.js` must show
+   `cache-control: public, max-age=31536000, immutable`.
+5. Open `/privacy`, `/terms`, `/delete-account` and `/signin` directly (not hash links) and
+   sign in with Google and with an email magic link.
+6. Replace the `mess-mates.vercel.app` origin in `index.html` (og/twitter tags), `src/lib/i18n.ts`
+   (invite text), `src/pages/Legal.tsx` (processor list: Cloudflare instead of Vercel),
+   `PLAY_RELEASE.md` (asset links, privacy and deletion URLs), `AUDIT.md`, `PROJECT.md`,
+   `Documentation/` and `public/manifest.webmanifest` if it carries the origin.
+7. Then delete `vercel.json`, remove the Vercel project and confirm the Pages URL still serves
+   the headers.
+
+**Release checklist (every deploy)**
 
 1. `npm run typecheck && bun test && npm run build`
 2. Confirm migrations on the target Supabase project (especially any new one).
-3. Commit + push `main`; wait for Vercel "Ready".
+3. Commit + push `main`; wait for the Pages deployment to report success.
+
 4. Open the deployed URL, sign in, hard-reload once to pick up the new service worker.
 5. For PWA, check the update banner appears after a second deploy (production only).
 
@@ -533,7 +577,7 @@ There is **no ESLint/Prettier config, no CI workflow, no E2E/browser test suite,
 | "This monthly cycle is closed…" | expected DB guard | Re-open the cycle or use managers' override for meals? No: closed blocks everyone; reopen in Hub |
 | "Meals for past days are locked" | expected member lock | Manager/admin edit, or change `meal_lock_hour` |
 | Stale UI after another member's change | no realtime subscription | Reload/press Sync in the relevant screen; add Supabase Realtime later |
-| PWA serves an old build | service worker lifecycle/browser cache | Reload when banner appears; verify `mess-mates-v<N>` cache name; hard reload |
+| PWA serves an old build | service worker lifecycle/browser cache | Reload when banner appears; verify `messguild-v<N>` cache name; hard reload |
 | Queued offline changes not syncing | still offline or RLS rejection | Open the banner's Sync now; check console; rejected ops retry 3× then drop with an error toast |
 | Excel shows garbled Bangla | CSV opened without UTF-8 | Files include a BOM; use Excel's import or Google Sheets |
 | PDF shows `BDT` instead of ৳ | jsPDF WinAnsi fonts | Expected; embed a Unicode font if this matters |
@@ -791,7 +835,7 @@ a manual refresh. Now the workspace reloads itself.
 1. `Backend.subscribe(onChange)` is part of the backend interface (`src/lib/backend.ts`). Demo mode
    returns a no-op because the seeded workspace lives in one browser with no server to broadcast
    from.
-2. `createSupabaseBackend` opens one Realtime channel (`mess-mates-workspace`) and attaches
+2. `createSupabaseBackend` opens one Realtime channel (`messguild-workspace`) and attaches
    `postgres_changes` with `event: '*'` for every table the workspace renders: `daily_meals`,
    `bazar_expenses`, `bazar_schedule`, `fixed_utilities`, `member_deposits`, `mess_members`,
    `mess_messages`, `polls`, `poll_votes`, `game_rooms`, `monthly_cycles`, `messes`, `profiles`.
@@ -1373,3 +1417,90 @@ This pass implements the rest of the audit: everything that did not need a vendo
 - **Run migration 012** before the guild vote and challenge lobby work on the live project.
 - **Real two-device test** of a challenge (create on one mess, accept on the other, play a full 2v2) is not done here; the demo build shows the flow against a scripted rival.
 - Challenge rooms are Ludo only. Hand Cricket still reports its own innings, so a cross-mess cricket room would not be server-ruled yet.
+
+---
+
+## 33. Google Play launch (29 November 2026)
+
+**`supabase/migrations/013_play_launch.sql` is new and must be run before deploying this build.** Until it is, terms acceptance falls back to device-local storage, and Pro requests, reports, blocks and self-service deletion show the database's “function not found” message. Nothing sold or paid exists in the app.
+
+### 33.1 The Play blockers that were removed
+
+- **Payments.** The ৳199 price, the WhatsApp purchase CTA and the whole “arrange Pro on WhatsApp” path are gone from the app, the landing page and the legal copy. Pro is free during launch; the sheet records a single `pro_requests` row per member and the team grants the entitlement in SQL. There is no card field, checkout, external payment link or price anywhere in the product.
+- **Account deletion.** The account sheet has **Delete account** with confirmation. `delete_my_account()` now leaves every mess (promoting the earliest active member when the caller was the sole admin), withdraws pending requests, clears blocks and push subscriptions, anonymises the profile, deletes sessions/refresh tokens/OAuth identities, scrubs the auth email/metadata and bans the identity, then ends the session. The profile row stays as a tombstone so settled months and moderation records retain amounts without the person's name. `/delete-account` is a public page with in-app steps plus email and WhatsApp request channels.
+- **User content.** Every chat message has a report action (spam, abuse, harassment, other) and a **Block author** action; blocked authors are filtered out of chat and can be unblocked from the account sheet. Mess admins get a **Reports** queue in Mess Hub with Remove message / Dismiss. Terms acceptance is required before a signed-in account reaches the workspace.
+- **Reviewer access.** The live sign-in card has **Explore the demo — no account needed**, which switches to the seeded demo backend, auto-signs in and shows a persistent demo banner with an exit link. Play Console App access points at this.
+- **Legal and data.** `/privacy` and `/terms` are full pages (controller, data types, processors, retention, deletion, children, liability, governing law) in EN/BN, 14 px body, 44 px links, reachable unsigned-in. The SPA rewrite makes the native URLs work; the manifest uses 512/192/maskable PNG icons generated from the bowl glyph; `vercel.json` adds security headers and immutable asset caching.
+- **Security.** Migration 013 revokes anon access to `guild_leaderboard`, revokes the legacy `join_mess`, and restricts `client_errors` inserts to the signed-in author with length limits. The telemetry client no longer persists or refreshes a second session, removing the refresh-token race.
+
+### 33.2 Verification
+
+- `npm run typecheck` — pass.
+- `npm run lint` — pass (0 errors, the same 2 fast-refresh warnings).
+- `bun test` — 123 pass / 0 fail.
+- `npm run build` — pass.
+- Browser walk of the demo: Pro sheet shows “Free during launch” with no price and records a request; account sheet shows Delete account; chat Report/Block hides the author's messages; the admin queue removes the reported message and empties; `/privacy` renders 8 sections at 360 px with 14 px body, 44 px links and no horizontal overflow; `/terms` and `/delete-account` render; the consent gate accepts through the pre-migration fallback; one-tap demo entry works from the Supabase sign-in screen.
+- Migration 013 was executed twice against PGlite (PostgreSQL 16) with a Supabase-like stub schema, then exercised: terms acceptance, one-request Pro idempotency, message/member reports, self-report refusal, block/unblock, admin report removal, and account deletion (replacement admin, withdrawn request, removed push subscription, erased sessions/refresh tokens/identities, scrubbed email, infinite ban). All 30 checks passed; the migration is idempotent.
+- Not verified: the `.aab`, Play Console declarations and a signed-in production run of 013 (the SQL has not been applied to the live project here). See [`PLAY_RELEASE.md`](PLAY_RELEASE.md).
+
+---
+
+## 34. Owner console — announcements, events and moderation (29 November 2026)
+
+**`supabase/migrations/014_platform_admin.sql` is new and must be run after 013.** It only adds platform tables and owner-only RPCs; every client path degrades to an empty feed until it runs.
+
+### 34.1 What the owner can do
+
+- `#/admin` is a private owner console, linked from Hub → Account only when `is_platform_admin()` is true. It has tabs for announcements, events, messes, reports, early-access requests and platform owners.
+- Announcements (`platform_announcements`) have a title, body, audience (`everyone` / `admins` / one mess), a pinned flag and a published flag. Published rows appear on the dashboard feed for the matching audience.
+- Events (`platform_events`) have a title, start/end, description, location, optional mess scope and a published flag. Upcoming published rows appear on the dashboard.
+- Cross-mess moderation: `admin_resolve_report()` can remove a reported message or dismiss the report across any mess; `admin_set_pro_request()` grants or declines early-access requests; `admin_set_platform_admin()` adds or removes another owner (with a self-removal guard).
+- The console reads aggregate counts and metadata only. It never exposes mess books, meals, deposits or other financial rows.
+
+### 34.2 Setup
+
+1. Run `014_platform_admin.sql` after 013.
+2. Seed the owner (the migration also seeds `nexabir@gmail.com` when that profile exists):
+
+   ```sql
+   insert into public.platform_admins (user_id, note)
+   select id, 'owner' from public.profiles where email = 'you@example.com'
+   on conflict (user_id) do nothing;
+   ```
+
+3. Optional Web Push: `send-push` now accepts `mode: 'announcement'` and authenticates the caller's admin JWT against `platform_admins`. Deploy the function and set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`; announcements still publish in-app without it.
+4. The console is reachable at `/#/admin`; `/support` remains as the older read-only overview.
+
+### 34.3 Verification
+
+- `npm run typecheck` — pass. `npm run lint` — 0 errors, the same 2 fast-refresh warnings.
+- `bun test` — 123 pass / 0 fail. `npm run build` — pass. `bun audit --audit-level=high` — clean (315 packages).
+- Migration 014 was executed twice against PGlite with a Supabase-like stub schema (22/22 checks): owner seeding, announcement/event validation, Pro grant, owner add/remove and self-removal guard, member denial, cross-mess report removal and idempotency.
+- The demo console renders at `/#/admin`; the Dashboard feed is wired to `workspace.announcements` / `workspace.events`.
+- Not verified: 014 against the live project, a real owner sign-in, and actual Web Push delivery (no VAPID pair or deployed function here).
+
+
+## 35. Technical, brand and UI/UX audit (4 December 2026)
+
+**Run `015_ledger_integrity.sql` after 014.** Until then, any member can still credit themselves a deposit, approve their own bazar, or forge guild points with a direct API call.
+
+**Fixed in this pass**
+- Security (015): the deposit, bazar, meal, mess and profile write holes above. Owner seeding now uses the verified auth email.
+- Bug (015): 006's `protect_pro_flag()` read `new.is_pro_mess` on profile updates, and `new.is_pro` on mess updates. In PGlite this made every signed-in profile rename and guild banner change fail with `record "new" has no field`. It now compares through jsonb. Check the live project's `client_errors` for this message.
+- Data: the workspace reads money tables page by page (PostgREST stops at 1000 rows), so carried balances can't come from a truncated ledger, and read errors now throw instead of passing silently.
+- Reliability: telemetry trims to the database limits (`max - 1` plus the ellipsis). The service worker falls back to `index.html` only for page navigations, and a notification click opens its target URL. If a deploy removes a lazily loaded chunk, the app reloads once instead of showing the error screen.
+- Performance: Landing and Legal are lazy-loaded, so the entry bundle drops from 460 KB to 347 KB (123 KB to 94 KB gzipped).
+- Phone UX (360 px): the header no longer cuts the mess name down to "Chittag…". The redundant sign-out button is gone (it is in the account sheet). The guide, avatar and language controls are 44 px. "pts" is localised. Switching tabs scrolls to the top instead of keeping the previous page's scroll.
+- Brand: removed the rename-script artefacts ("Invite your messguild", Legal's "your messguild"). "Squad" became "Guild" in the kickers and the tour. Bangla now spells অ্যারেনা and নিষ্পত্তি one way each. There is one support email (`SUPPORT_EMAIL`). The maskable icon coin is ৳ again. The dark theme-color matches the dark body. The OG alt text describes the real image. The chat footer no longer mentions "Postgres trigger".
+- Settlement: each month is now split between that month's own roster (`cycleRoster()` in `calc.ts`), not today's member list. A member counts for a month if they have a meal, deposit, approved bazar or approved settlement in it, or if they are still active and had joined (Dhaka calendar) by that month. A newcomer no longer shares an earlier month's utilities. A member who left keeps their bill for the months they were in, including the month they left, instead of their meals going unbilled and their utility share moving onto everyone else. Their member statement export now shows real figures instead of zeros. Five tests in `tests/calc.test.ts` cover this.
+- `send-push` must be deployed with `--no-verify-jwt`, because the cron bearer is not a JWT.
+- UI UX Pro Max skill updated to upstream `49ae512`, in `.claude/skills/` (Claude Code) and `.agents/skills/`.
+
+**Still open (needs a product decision or a bigger change)**
+- `game_rooms.winner_user_id` is still client-written. Move it behind an RPC.
+- Granted Pro never expires on the client (`is_pro_mess` ignores `pro_until`).
+- Realtime subscribes to the 014 tables on the shared channel. It may fail before 014 runs (unverified).
+- Before 013, report, block and Pro requests show a raw "function not found" message.
+- 412 uses of `text-[9–11px]` sit below the 12 px floor. Some toasts are still English-only.
+- Domain: invites and OG use `mess-mates.vercel.app`, while the PDF footer prints `messguild.app`. Choose one. Confirm the `support@messguild.app` inbox exists or set `VITE_SUPPORT_EMAIL`.
+- 015 is verified only against PGlite (real Postgres engine, Supabase stub schema). All 15 migrations apply in order, 015 can be re-run safely, and 14 behaviour checks pass. Run it on staging before production.

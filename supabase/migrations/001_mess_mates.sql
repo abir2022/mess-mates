@@ -1,5 +1,5 @@
 -- ============================================================================
--- Mess Mates — complete Supabase schema (Stage 1 + 2 + 3)
+-- MessGuild — complete Supabase schema (Stage 1 + 2 + 3)
 -- Run this once in the Supabase SQL editor (Dashboard → SQL → New query).
 -- Safe to re-run: everything is idempotent.
 -- ============================================================================

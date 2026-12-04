@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { AlertTriangle, RotateCcw } from 'lucide-react'
 import { reportClientError } from '../lib/telemetry'
+import { t } from '../lib/i18n'
 
 interface Props {
   children: ReactNode
@@ -23,7 +24,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('Mess Mates crashed:', error, info.componentStack)
+    console.error('MessGuild crashed:', error, info.componentStack)
     // Lands in the mess's own client_errors table, readable by its admin.
     reportClientError({ message: error.message, stack: error.stack, componentStack: info.componentStack ?? undefined })
   }
@@ -46,26 +47,23 @@ export class ErrorBoundary extends Component<Props, State> {
           <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-2xl bg-rose-50 text-rose-500">
             <AlertTriangle className="h-5 w-5" />
           </div>
-          <h1 className="mt-3 text-base font-extrabold text-ink-900">This screen hit a problem</h1>
-          <p className="mt-1 text-xs leading-relaxed text-ink-500">
-            Nothing was lost, and the rest of the app still works. Try this screen again or move to
-            another tab.
-          </p>
+          <h1 className="mt-3 text-base font-extrabold text-ink-900">{t('error.compactTitle')}</h1>
+          <p className="mt-1 text-xs leading-relaxed text-ink-500">{t('error.compactBody')}</p>
           <p className="mt-3 rounded-lg bg-ink-50 px-3 py-2 text-left font-mono text-[10px] text-ink-500">
-            {error.message || 'Unknown error'}
+            {error.message || t('error.unknown')}
           </p>
           <div className="mt-4 flex gap-2">
             <button
               onClick={() => this.setState({ error: null })}
               className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-xs font-bold text-white hover:bg-brand-700"
             >
-              <RotateCcw className="h-3.5 w-3.5" /> Try again
+              <RotateCcw className="h-3.5 w-3.5" /> {t('error.tryAgain')}
             </button>
             <button
               onClick={() => window.location.reload()}
               className="rounded-xl border border-ink-200 bg-white px-3 py-2 text-xs font-bold text-ink-700 hover:border-brand-300"
             >
-              Reload app
+              {t('error.reload')}
             </button>
           </div>
         </div>
@@ -78,26 +76,23 @@ export class ErrorBoundary extends Component<Props, State> {
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-500">
             <AlertTriangle className="h-6 w-6" />
           </div>
-          <h1 className="mt-4 text-lg font-extrabold text-ink-900">Something broke on this screen</h1>
-          <p className="mt-1 text-xs leading-relaxed text-ink-500">
-            Your data is safe — nothing was lost. Reload to pick up where you left off, and if it keeps happening send
-            this message to your mess admin.
-          </p>
+          <h1 className="mt-4 text-lg font-extrabold text-ink-900">{t('error.title')}</h1>
+          <p className="mt-1 text-xs leading-relaxed text-ink-500">{t('error.body')}</p>
           <p className="mt-3 rounded-lg bg-ink-50 px-3 py-2 text-left text-[10px] font-mono text-ink-500">
-            {error.message || 'Unknown error'}
+            {error.message || t('error.unknown')}
           </p>
           <div className="mt-4 flex gap-2">
             <button
               onClick={() => window.location.reload()}
               className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-xs font-bold text-white hover:bg-brand-700"
             >
-              <RotateCcw className="h-3.5 w-3.5" /> Reload app
+              <RotateCcw className="h-3.5 w-3.5" /> {t('error.reload')}
             </button>
             <button
               onClick={() => this.setState({ error: null })}
               className="rounded-xl border border-ink-200 bg-white px-3 py-2 text-xs font-bold text-ink-700 hover:border-brand-300"
             >
-              Try again
+              {t('error.tryAgain')}
             </button>
           </div>
         </div>

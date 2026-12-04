@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import {
   AlarmClockCheck,
+  CalendarDays,
+  ChevronDown,
   CloudOff,
   Compass,
   Crown,
@@ -18,7 +20,7 @@ import {
 import { useApp } from '../context/AppContext'
 import { useMonetization } from './Monetization'
 import { AccountSheet, type AccountTab } from './AccountSheet'
-import { Avatar, Button, CopyButton } from './ui'
+import { Avatar, Button, CopyButton, Modal, Pill } from './ui'
 import { bannerClass } from '../lib/backend'
 import { localDigits, monthTitle } from '../lib/format'
 import { useI18n, type MessageKey } from '../lib/i18n'
@@ -71,51 +73,67 @@ function useGuide(messId: string) {
 }
 
 export function AppLayout({ children }: { children: ReactNode }) {
-  const { ws, user, cycle, signOut, notice, error, clearError, busy, online, pending, syncNow } =
+  const { ws, user, cycle, setCycleId, signOut, notice, error, clearError, busy, online, pending, syncNow } =
     useApp()
   const { t } = useI18n()
   const { updateReady, reload, dismiss } = usePwaUpdate()
   const { isPro, openUpgrade } = useMonetization()
   const [sheet, setSheet] = useState<AccountTab | null>(null)
+  const [periodOpen, setPeriodOpen] = useState(false)
   const guide = useGuide(ws?.mess.id ?? '')
+  const { pathname } = useLocation()
+  // A new tab starts at its top; otherwise the dock keeps the last page's scroll.
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+  }, [pathname])
   if (!ws || !user) return null
 
   const role = ws.members.find((member) => member.user_id === user.id)?.role ?? 'member'
   const roleLabel = t(`role.${role}` as MessageKey)
-  const activeMembers = ws.members.filter((member) => member.status === 'active').length
+  const activeMemberList = ws.members.filter((member) => member.status === 'active')
+  const activeMembers = activeMemberList.length
+  const sortedCycles = [...ws.cycles].sort((a, b) => b.month_label.localeCompare(a.month_label))
 
   return (
     <div className="app-shell flex min-h-dvh flex-col md:flex-row">
       <StandingPlanAutoApply />
       <aside className="app-rail no-print no-scrollbar sticky top-0 hidden h-dvh w-72 shrink-0 flex-col overflow-y-auto border-r border-white/10 px-4 py-5 text-white md:flex">
         <div className="flex items-center gap-3 px-2">
-          <img src="/logo.png" alt="Mess Mates" className="h-11 w-11 rounded-xl object-cover ring-1 ring-white/20" />
+          <img src="/logo.png" alt="MessGuild" className="h-11 w-11 rounded-xl object-cover ring-1 ring-white/20" />
           <div>
-            <p className="text-base font-extrabold tracking-tight text-white">Mess Mates</p>
+            <p className="text-base font-extrabold tracking-tight text-white">MessGuild</p>
             <p className="text-xs font-semibold text-brand-200/70">{t('app.tagline')}</p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setSheet('guild')}
-          aria-label={t('layout.viewGuild')}
-          className={`mt-5 w-full overflow-hidden rounded-2xl bg-gradient-to-br ${bannerClass(ws.mess.guild_banner)} p-3.5 text-left text-white shadow-[0_18px_36px_-26px_rgba(0,0,0,0.9)] transition hover:brightness-110 active:scale-[0.99]`}
+        <div
+          className={`mt-5 overflow-hidden rounded-2xl bg-gradient-to-br ${bannerClass(ws.mess.guild_banner)} text-white shadow-[0_18px_36px_-26px_rgba(0,0,0,0.9)]`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-2xl leading-none">{ws.mess.guild_emblem}</span>
-            <span className="rounded-full bg-black/25 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white/85">
-              {ws.mess.is_pro_mess ? t('layout.proGuild') : t('layout.guild')}
-            </span>
+          <button
+            type="button"
+            onClick={() => setSheet('guild')}
+            aria-label={t('layout.viewGuild')}
+            className="w-full p-3.5 text-left transition hover:brightness-110 active:scale-[0.99]"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-2xl leading-none">{ws.mess.guild_emblem}</span>
+              <span className="shrink-0 rounded-full bg-black/25 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white/85">
+                {ws.mess.is_pro_mess ? t('layout.proGuild') : t('layout.guild')}
+              </span>
+            </div>
+            <p className="mt-2 truncate text-sm font-extrabold">{ws.mess.name}</p>
+            <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-white/80">
+              <Trophy className="h-3 w-3 shrink-0" />
+              <span className="truncate">
+                {t('layout.points', { points: localDigits(ws.mess.guild_points.toLocaleString()) })}
+              </span>
+            </p>
+          </button>
+          <div className="flex items-center justify-between gap-2 border-t border-white/15 px-3.5 py-1.5 [&_button]:text-white/70 [&_button]:hover:bg-white/10">
+            <span className="truncate font-mono text-[10px] tracking-widest text-white/60">{ws.mess.invite_code}</span>
+            <CopyButton value={ws.mess.invite_code} label={t('common.copy')} />
           </div>
-          <p className="mt-2 line-clamp-1 text-sm font-extrabold">{ws.mess.name}</p>
-          <div className="mt-1 flex items-center gap-2 text-xs text-white/80">
-            <Trophy className="h-3 w-3" /> {t('layout.points', { points: localDigits(ws.mess.guild_points.toLocaleString()) })}
-            <span className="text-white/30">·</span>
-            <span>{t('layout.code', { code: ws.mess.invite_code })}</span>
-            <CopyButton value={ws.mess.invite_code} label="" />
-          </div>
-        </button>
+        </div>
 
         <nav className="mt-5 space-y-1">
           {navItems.map((item) => (
@@ -150,19 +168,29 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <ThemeToggle />
             <LanguageToggle />
           </div>
-          <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-            <div className="flex items-center justify-between text-xs font-semibold text-white/60">
-              <span className="inline-flex items-center gap-1">
-                <AlarmClockCheck className="h-3.5 w-3.5" /> {cycle ? monthTitle(cycle.month_label) : t('layout.noCycle')}
+          <button
+            type="button"
+            onClick={() => setPeriodOpen(true)}
+            aria-label={t('layout.periodTitle')}
+            className="w-full min-h-11 rounded-xl border border-white/10 bg-white/5 p-3 text-left transition hover:bg-white/10 active:scale-[0.99]"
+          >
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-white/60">
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <AlarmClockCheck className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{cycle ? monthTitle(cycle.month_label) : t('layout.noCycle')}</span>
               </span>
-              <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-brand-200">
-                {cycle?.status ?? '—'}
+              <span className="flex shrink-0 items-center gap-1">
+                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-brand-200">
+                  {cycle?.status ?? '—'}
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 text-white/45" />
               </span>
             </div>
-            <p className="mt-1 text-xs text-white/40">
-              {t('layout.members', { count: activeMembers, role: roleLabel })}
+            <p className="mt-1 flex items-center justify-between gap-2 text-xs text-white/40">
+              <span className="truncate">{t('layout.members', { count: activeMembers, role: roleLabel })}</span>
+              <CalendarDays className="h-3.5 w-3.5 shrink-0 text-white/30" />
             </p>
-          </div>
+          </button>
 
           <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 p-1.5">
             <button
@@ -214,17 +242,18 @@ export function AppLayout({ children }: { children: ReactNode }) {
             type="button"
             onClick={() => setSheet('guild')}
             aria-label={t('layout.viewGuild')}
-            className="flex min-w-0 items-center gap-2.5 rounded-lg text-left transition active:scale-[0.99]"
+            className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-lg text-left transition active:scale-[0.99]"
           >
-            <img src="/logo.png" alt="Mess Mates" className="h-9 w-9 shrink-0 rounded-lg object-cover ring-1 ring-white/20" />
+            <img src="/logo.png" alt="MessGuild" className="h-9 w-9 shrink-0 rounded-lg object-cover ring-1 ring-white/20" />
             <span className="min-w-0 leading-tight">
-              <span className="block truncate text-sm font-extrabold text-white">{ws.mess.name}</span>
-              <span className="block truncate text-[11px] font-semibold text-white/55">
-                {ws.mess.guild_emblem} {localDigits(ws.mess.guild_points.toLocaleString())} pts
+              <span className="line-clamp-2 break-words text-sm font-extrabold text-white">{ws.mess.name}</span>
+              <span className="block truncate text-xs font-semibold text-white/60">
+                {ws.mess.guild_emblem}{' '}
+                {t('layout.points', { points: localDigits(ws.mess.guild_points.toLocaleString()) })}
               </span>
             </span>
           </button>
-          <div className="flex shrink-0 items-center gap-1.5 [&_button]:border-white/15 [&_button]:bg-white/10 [&_button]:text-white/80">
+          <div className="flex shrink-0 items-center gap-1 [&_button]:border-white/15 [&_button]:bg-white/10 [&_button]:text-white/80">
             <ThemeToggle />
             <LanguageToggle compactOnMobile />
             <button
@@ -232,7 +261,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
               onClick={guide.open}
               title={t('tour.help')}
               aria-label={t('tour.help')}
-              className="guide-orb relative h-9 w-9 shrink-0 rounded-full active:scale-95"
+              className="guide-orb relative h-11 w-11 shrink-0 rounded-full active:scale-95"
             >
               <img src={CAST_IMG.mim} alt="" className="guide-face h-full w-full object-cover" />
               <span className="pointer-events-none absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-brand-500 text-white ring-2 ring-[#071923]">
@@ -241,19 +270,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
             </button>
             <button
               type="button"
-              onClick={signOut}
-              disabled={busy}
-              title={t('common.signOut')}
-              aria-label={t('common.signOut')}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg active:scale-95 max-md:h-11 max-md:w-11"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
               onClick={() => setSheet('you')}
               aria-label={t('layout.viewAccount')}
-              className="shrink-0 rounded-full active:scale-95"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full active:scale-95"
             >
               <Avatar name={user.full_name} url={user.avatar_url} frame={user.avatar_frame} size="sm" />
             </button>
@@ -359,6 +378,67 @@ export function AppLayout({ children }: { children: ReactNode }) {
         ) : null}
       </div>
 
+      <Modal
+        open={periodOpen}
+        onClose={() => setPeriodOpen(false)}
+        title={t('layout.periodTitle')}
+        subtitle={t('layout.periodSub')}
+      >
+        <div className="space-y-4">
+          <div>
+            <p className="label">{t('layout.chooseMonth')}</p>
+            <div className="space-y-1.5">
+              {sortedCycles.length === 0 ? (
+                <p className="rounded-lg bg-ink-50 px-3 py-2.5 text-xs text-ink-500">{t('layout.noMonths')}</p>
+              ) : null}
+              {sortedCycles.map((entry) => {
+                const selected = entry.id === cycle?.id
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    onClick={() => setCycleId(entry.id)}
+                    className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
+                      selected
+                        ? 'border-brand-500 bg-brand-50'
+                        : 'border-ink-100 bg-white hover:border-brand-200'
+                    }`}
+                  >
+                    <span className="min-w-0 truncate text-sm font-bold text-ink-800">
+                      {monthTitle(entry.month_label)}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <Pill tone={entry.status === 'open' ? 'success' : 'neutral'}>{entry.status}</Pill>
+                      {selected ? <Pill tone="brand">{t('layout.viewing')}</Pill> : null}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div>
+            <p className="label">{t('hub.members', { count: activeMemberList.length })}</p>
+            <div className="divide-y divide-ink-100 overflow-hidden rounded-xl border border-ink-100">
+              {activeMemberList.map((member) => {
+                const name = member.display_name || member.profile.full_name
+                return (
+                  <div key={member.id} className="flex items-center gap-2.5 bg-white px-3 py-2.5">
+                    <Avatar name={name} url={member.avatar_url ?? member.profile.avatar_url} frame={member.profile.avatar_frame} size="sm" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold text-ink-800">{name}</p>
+                      <p className="text-[11px] font-semibold text-ink-400">
+                        {t(`role.${member.role}` as MessageKey)}
+                      </p>
+                    </div>
+                    {member.user_id === user.id ? <Pill tone="brand">{t('layout.you')}</Pill> : null}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      </Modal>
       <Tutorial id={guide.tour ?? guide.screen} open={Boolean(guide.tour)} onClose={guide.close} />
       <AccountSheet open={sheet !== null} tab={sheet ?? 'you'} onClose={() => setSheet(null)} />
     </div>

@@ -3,6 +3,7 @@ import { Dice5, RotateCcw, Trophy } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { Avatar, Button, Pill } from './ui'
 import { memberAvatar, memberName } from '../lib/ledger'
+import { useI18n } from '../lib/i18n'
 
 const diceFaces = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅']
 const ROUNDS = 3
@@ -15,6 +16,7 @@ export function DiceDuel({
   onComplete: (results: { name: string; score: number }[], winnerUserId: string | null) => void
 }) {
   const { ws } = useApp()
+  const { t } = useI18n()
   const activeMembers = ws?.members.filter((member) => member.status === 'active') ?? []
   const [playerIds, setPlayerIds] = useState<string[]>(activeMembers.slice(0, 2).map((member) => member.user_id))
   const [phase, setPhase] = useState<'setup' | 'play' | 'done'>('setup')
@@ -91,9 +93,7 @@ export function DiceDuel({
     <div className="space-y-4">
       {phase === 'setup' ? (
         <>
-          <p className="text-xs text-ink-500">
-            Pass-and-play dice duel for 2–4 mates. Three rounds each, highest total takes the guild points.
-          </p>
+          <p className="text-xs text-ink-500">{t('dice.body')}</p>
           <div className="space-y-2">
             {activeMembers.map((member) => {
               const selected = playerIds.includes(member.user_id)
@@ -120,7 +120,7 @@ export function DiceDuel({
             })}
           </div>
           <Button className="w-full" onClick={start} disabled={playerIds.length < 2}>
-            <Dice5 className="h-4 w-4" /> Start duel ({playerIds.length} players)
+            <Dice5 className="h-4 w-4" /> {t('dice.start', { count: playerIds.length })}
           </Button>
         </>
       ) : null}
@@ -128,7 +128,7 @@ export function DiceDuel({
       {phase === 'play' ? (
         <>
           <div className="rounded-2xl bg-gradient-to-br from-ink-900 via-brand-800 to-brand-600 p-4 text-center text-white">
-            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-brand-100/70">Now rolling</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-brand-100/70">{t('dice.nowRolling')}</p>
             <div className="mt-1 flex items-center justify-center gap-2">
               <Avatar name={nameOf(currentId)} url={avatarOf(currentId)} frame={frameOf(currentId)} size="sm" />
               <p className="text-sm font-extrabold">{nameOf(currentId)}</p>
@@ -138,10 +138,10 @@ export function DiceDuel({
               <span className={rolling ? 'animate-pulse' : ''}>{dice ? diceFaces[dice[1] - 1] : '🎲'}</span>
             </div>
             <Button variant="gold" size="md" className="mt-3" onClick={roll} loading={rolling}>
-              Roll dice
+              {t('dice.roll')}
             </Button>
             <p className="mt-2 text-[10px] text-brand-100/70">
-              Round {Math.floor(rolls / playerIds.length) + 1} of {ROUNDS} · pass the device after rolling
+              {t('dice.round', { round: Math.floor(rolls / playerIds.length) + 1, rounds: ROUNDS })}
             </p>
           </div>
 
@@ -170,9 +170,9 @@ export function DiceDuel({
             <Trophy className="h-7 w-7" />
           </div>
           <p className="text-sm font-extrabold text-ink-900">
-            {tie ? "It's a tie!" : `${nameOf(winnerId)} wins!`}
+            {tie ? t('dice.tie') : t('dice.wins', { name: nameOf(winnerId) })}
           </p>
-          <p className="mt-0.5 text-xs text-ink-500">+25 guild points · +10 XP awarded to the mess</p>
+          <p className="mt-0.5 text-xs text-ink-500">{t('dice.reward')}</p>
           <div className="mt-4 space-y-1.5 text-left">
             {ranked.map((id, index) => (
               <div key={id} className="flex items-center justify-between rounded-xl border border-ink-100 px-3 py-2">
@@ -181,12 +181,12 @@ export function DiceDuel({
                   <Avatar name={nameOf(id)} url={avatarOf(id)} frame={frameOf(id)} size="xs" />
                   <span className="text-xs font-bold text-ink-800">{nameOf(id)}</span>
                 </span>
-                <Pill tone={index === 0 ? 'gold' : 'neutral'}>{scores[id] ?? 0} pts</Pill>
+                <Pill tone={index === 0 ? 'gold' : 'neutral'}>{t('dice.points', { pts: scores[id] ?? 0 })}</Pill>
               </div>
             ))}
           </div>
           <Button variant="secondary" className="mt-4 w-full" onClick={() => setPhase('setup')}>
-            <RotateCcw className="h-4 w-4" /> Play again
+            <RotateCcw className="h-4 w-4" /> {t('dice.playAgain')}
           </Button>
         </div>
       ) : null}

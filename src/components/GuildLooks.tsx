@@ -199,7 +199,7 @@ export function GuildLooks() {
                       <span className={`flex items-center gap-2 bg-gradient-to-br ${bannerClass(option.banner)} px-3 py-3 text-white`}>
                         <span className="text-2xl leading-none">{option.emblem}</span>
                         <span className="min-w-0 flex-1 truncate text-[11px] font-extrabold">
-                          {guildBanners.find((banner) => banner.id === option.banner)?.label ?? option.banner}
+                          {t(guildBanners.find((banner) => banner.id === option.banner)?.label ?? 'banner.midnight')}
                         </span>
                         {mine ? <Check className="h-3.5 w-3.5 shrink-0" /> : null}
                       </span>
@@ -271,7 +271,7 @@ export function GuildLooks() {
               <div className={`mt-2 flex items-center gap-2 rounded-lg bg-gradient-to-br ${bannerClass(option.banner)} px-3 py-2.5 text-white`}>
                 <span className="text-2xl leading-none">{option.emblem}</span>
                 <span className="text-[11px] font-bold">
-                  {guildBanners.find((banner) => banner.id === option.banner)?.label ?? option.banner}
+                  {t(guildBanners.find((banner) => banner.id === option.banner)?.label ?? 'banner.midnight')}
                 </span>
               </div>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -283,7 +283,7 @@ export function GuildLooks() {
                 >
                   {guildBanners.map((banner) => (
                     <option key={banner.id} value={banner.id}>
-                      {banner.label}
+                      {t(banner.label)}
                     </option>
                   ))}
                 </select>

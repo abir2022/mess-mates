@@ -1,12 +1,14 @@
-# Mess Mates — Production & Google Play Audit
+# MessGuild — Production & Google Play Audit
 
 **Date:** 29 November 2026  
 **Target audited:** <https://mess-mates.vercel.app> (production)  
 **Database:** Supabase project `eyzjjtyyujyexxxuudlmz` (live)  
-**Repo:** `github.com/abir2022/mess-mates` (public, `main`)  
+**Repo:** `github.com/abir2022/messguild` (public, `main`)  
 **Auditor:** senior engineering review — live probes, source review, and the automated gates in this repo
 
 ---
+
+> **Fix status (29 November 2026):** the three P1 security holes and the Play blockers in this report have been actioned — see `PLAY_RELEASE.md` and migration `013_play_launch.sql`. Payment copy and the WhatsApp purchase path are removed, deletion is self-service, UGC has report/block/moderation, the legal pages are complete, and the icons/manifest are Play-ready. This audit remains the pre-fix evidence; the remaining Play work is the external TWA build and Console declarations.
 
 ## 1. Executive summary
 
@@ -70,7 +72,7 @@ This is not cosmetic — see **P1-4**.
 
 The repository has no `android/` project, no Trusted Web Activity configuration, no package name, no signing key and no App Bundle. `/.well-known/assetlinks.json` returns **404**, so even a TWA would show a URL bar instead of running full screen.
 
-**To publish:** wrap the PWA with Bubblewrap/PWABuilder as a TWA, choose a permanent application ID (for example `com.nexabro.messmates`), generate and securely store an upload keystore, host `assetlinks.json` with the Play App Signing SHA-256 fingerprint, build an `.aab`, and run an internal test track first. Target the Play-required API level at submission time (35+ today; Play raises it annually).
+**To publish:** wrap the PWA with Bubblewrap/PWABuilder as a TWA, choose a permanent application ID (for example `com.nexabro.messguild`), generate and securely store an upload keystore, host `assetlinks.json` with the Play App Signing SHA-256 fingerprint, build an `.aab`, and run an internal test track first. Target the Play-required API level at submission time (35+ today; Play raises it annually).
 
 ### P0-2. Account deletion is not available in the app
 

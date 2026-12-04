@@ -1,5 +1,5 @@
 -- ============================================================================
--- Mess Mates — 003 signup repair
+-- MessGuild — 003 signup repair
 -- Run this once in the Supabase SQL editor (Dashboard → SQL → New query),
 -- after 002_hardening.sql. Safe to re-run: everything is idempotent.
 --

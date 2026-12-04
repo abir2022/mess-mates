@@ -23,6 +23,9 @@ export interface Profile {
   xp_points: number
   avatar_frame: string
   frame_unlocked_until: string | null
+  /** Migration 013; absent on older rows and on the demo seed. */
+  terms_accepted_at?: string | null
+  deleted_at?: string | null
 }
 
 export interface Mess {
@@ -149,6 +152,26 @@ export interface Poll {
   /** Share of active members who must vote, 0.8 by default. */
   quorum: number
   result_applied: boolean
+}
+
+export type ReportTarget = 'message' | 'poll' | 'member'
+export type ReportReason = 'spam' | 'abuse' | 'harassment' | 'other'
+export type ReportStatus = 'open' | 'actioned' | 'dismissed'
+
+/** A moderation row from migration 013. */
+export interface ContentReport {
+  id: string
+  mess_id: string
+  reporter_id: string
+  target_type: ReportTarget
+  target_id: string
+  target_user_id: string | null
+  reason: ReportReason
+  details: string
+  status: ReportStatus
+  created_at: string
+  resolved_by: string | null
+  resolved_at: string | null
 }
 
 export interface MemberRequest {
@@ -369,32 +392,77 @@ export interface CycleTotals {
   active_members: number
 }
 
-export interface SupportMess {
+export type AnnouncementAudience = 'everyone' | 'admins' | 'mess'
+
+export interface PlatformAnnouncement {
+  id: string
+  title: string
+  body: string
+  audience: AnnouncementAudience
+  mess_id: string | null
+  mess_name?: string | null
+  pinned: boolean
+  published: boolean
+  created_at: string
+}
+
+export interface PlatformEvent {
+  id: string
+  title: string
+  description: string
+  starts_at: string
+  ends_at: string | null
+  location: string
+  mess_id: string | null
+  mess_name?: string | null
+  published: boolean
+  created_at: string
+}
+
+export interface AdminUser {
+  id: string
+  full_name: string
+  email: string
+  created_at: string
+  terms_accepted_at: string | null
+  deleted_at: string | null
+  mess_count: number
+  is_platform_admin: boolean
+}
+
+export interface AdminMess {
   id: string
   name: string
   invite_code: string
+  member_count: number
   is_pro_mess: boolean
   pro_until: string | null
-  pro_plan: string | null
-  pro_reference: string | null
-  member_count: number
   cycle_label: string | null
-  cycle_status: CycleStatus | null
+  cycle_status: string | null
+  open_reports: number
   created_at: string
 }
 
-export interface SupportError {
+export interface AdminProRequest {
   id: string
-  message: string
-  route: string
-  created_at: string
+  mess_id: string
   mess_name: string | null
+  user_id: string
+  user_name: string | null
+  user_email: string | null
+  note: string
+  status: 'new' | 'granted' | 'declined'
+  created_at: string
 }
 
-export interface SupportOverview {
+export interface AdminOverview {
   allowed: boolean
-  messes: SupportMess[]
-  errors: SupportError[]
+  users: AdminUser[]
+  messes: AdminMess[]
+  reports: ContentReport[]
+  pro_requests: AdminProRequest[]
+  announcements: PlatformAnnouncement[]
+  events: PlatformEvent[]
 }
 
 export interface Workspace {
@@ -418,6 +486,8 @@ export interface Workspace {
   depositRequests: DepositRequest[]
   settlements: DuesSettlement[]
   joinRequests: JoinRequest[]
+  announcements: PlatformAnnouncement[]
+  events: PlatformEvent[]
 }
 
 export interface LiveChange {

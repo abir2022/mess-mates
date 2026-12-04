@@ -814,7 +814,7 @@ function DepositsTab() {
               <select className="field" value={method} onChange={(event) => setMethod(event.target.value as DepositMethod)}>
                 {depositMethods.map((entry) => (
                   <option key={entry.id} value={entry.id}>
-                    {entry.label}
+                    {t(entry.label)}
                   </option>
                 ))}
               </select>
@@ -890,7 +890,7 @@ function DepositsTab() {
                     </p>
                     <p className="text-[11px] text-ink-500">
                       {shortDate(request.paid_date)} ·{' '}
-                      {depositMethods.find((item) => item.id === request.method)?.label ?? 'Cash'}
+                      {t(depositMethods.find((item) => item.id === request.method)?.label ?? 'method.cash')}
                       {request.reference ? ` · ${request.reference}` : ''}
                       {request.note ? ` · ${request.note}` : ''}
                     </p>
@@ -959,7 +959,7 @@ function DepositsTab() {
                   ) : null}
                 </p>
                 <p className="text-[11px] text-ink-500">
-                  {shortDate(entry.paid_date)} · {depositMethods.find((item) => item.id === entry.method)?.label ?? 'Cash'}
+                  {shortDate(entry.paid_date)} · {t(depositMethods.find((item) => item.id === entry.method)?.label ?? 'method.cash')}
                   {entry.reference ? ` · ${entry.reference}` : ''}
                   {entry.note ? ` · ${entry.note}` : ''}
                 </p>

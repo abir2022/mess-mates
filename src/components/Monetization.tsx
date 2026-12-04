@@ -1,18 +1,19 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
-import { Crown, MessageCircle, ShieldCheck, Sparkles } from 'lucide-react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { Check, Crown, ShieldCheck, Sparkles } from 'lucide-react'
 import { useApp } from '../context/AppContext'
-import { billingConfig, whatsappLink } from '../lib/billing'
 import { dhakaDate, shortDate } from '../lib/format'
 import { useI18n } from '../lib/i18n'
 import { Button, Modal, Pill } from './ui'
 
 /**
- * Pro is the only paid thing in the app, and it is sold over WhatsApp.
+ * Pro is free during launch and nothing is sold in the app.
  *
- * There used to be an "AdSense / AdMob ready" banner slot and a five-second
- * rewarded-ad gate in front of the branded PDF. Both were placeholders: no ad
- * network was ever wired up, so they only stood between a manager and their own
- * ledger. They are gone; nothing in the app pretends to serve ads now.
+ * Play policy allows a free product and a non-transactional request, but not a
+ * price, a checkout, or a link that leads to an outside payment method. So this
+ * sheet only records interest: request_pro_access() writes one row per mess and
+ * the team grants the entitlement in SQL (006_pro_entitlement.sql). When a
+ * gateway exists, billing is added here behind Play Billing for the Android
+ * build.
  */
 interface MonetizationValue {
   isPro: boolean
@@ -22,14 +23,49 @@ interface MonetizationValue {
 const MonetizationContext = createContext<MonetizationValue | null>(null)
 
 export function MonetizationProvider({ children }: { children: ReactNode }) {
-  const { ws } = useApp()
+  const { ws, backend, setNotice } = useApp()
   const { t } = useI18n()
   const isPro = Boolean(ws?.mess.is_pro_mess || ws?.profile.is_pro)
   const [upgradeOpen, setUpgradeOpen] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [requested, setRequested] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  // A request survives a reload and is per account, not per device.
+  useEffect(() => {
+    let active = true
+    backend
+      .proRequestStatus()
+      .then((status) => {
+        if (active) setRequested(status === 'new' || status === 'granted')
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [backend, ws?.profile.id])
 
   const value: MonetizationValue = {
     isPro,
-    openUpgrade: () => setUpgradeOpen(true),
+    openUpgrade: () => {
+      setError(null)
+      setUpgradeOpen(true)
+    },
+  }
+
+  const request = async () => {
+    setSending(true)
+    setError(null)
+    try {
+      await backend.requestProAccess('Requested from the Pro sheet')
+      setRequested(true)
+      setUpgradeOpen(false)
+      setNotice(t('pro.requested'))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send the request.')
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
@@ -44,12 +80,12 @@ export function MonetizationProvider({ children }: { children: ReactNode }) {
       >
         <div className="space-y-4">
           <div className="rounded-2xl bg-gradient-to-br from-ink-900 via-brand-800 to-brand-600 p-5 text-white">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Crown className="h-5 w-5 text-amber-300" />
               <span className="text-sm font-extrabold">{t('pro.plan')}</span>
-              <Pill tone="gold">{billingConfig.price}</Pill>
+              <Pill tone="gold">{t('pro.price')}</Pill>
             </div>
-            <p className="mt-2 text-xs text-brand-50/80">{t('pro.lead')}</p>
+            <p className="mt-2 text-xs leading-relaxed text-brand-50/80">{t('pro.lead')}</p>
             {isPro && ws?.mess.pro_until ? (
               <p className="mt-2 inline-flex rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-bold text-white">
                 {t('pro.activeUntil', { date: shortDate(dhakaDate(new Date(ws.mess.pro_until))) })}
@@ -70,40 +106,34 @@ export function MonetizationProvider({ children }: { children: ReactNode }) {
             ))}
           </ul>
 
-          {/* Pro is not sold in the app: there is no payment gateway yet, and the
-              entitlement is server-only (see supabase/migrations/006). The button
-              starts the WhatsApp conversation that activates the mess. Hidden
-              gateway settings live in src/lib/billing.ts and render nothing
-              until `gateways.enabled` is switched on. */}
-          <div className="rounded-xl border border-ink-100 bg-ink-50/70 px-3 py-2.5">
-            <p className="text-[10px] font-bold uppercase tracking-wide text-ink-400">
+          <p className="rounded-xl border border-ink-100 bg-ink-50/70 px-3 py-2.5 text-[11px] leading-relaxed text-ink-500">
+            {t('pro.contactNumberHint')}
+          </p>
+
+          {isPro ? (
+            <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800">
               {t('pro.contactLabel')}
             </p>
-            <p className="mt-0.5 flex items-center gap-1.5 text-sm font-extrabold text-ink-900">
-              <MessageCircle className="h-4 w-4 text-emerald-600" />
-              {billingConfig.contact.display}
-            </p>
-            <p className="mt-0.5 text-[10px] text-ink-400">{t('pro.contactNumberHint')}</p>
-          </div>
+          ) : requested ? (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5">
+              <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-800">
+                <Check className="h-4 w-4" /> {t('pro.requestedButton')}
+              </p>
+              <p className="mt-1 text-[11px] leading-relaxed text-emerald-700">{t('pro.requestedHint')}</p>
+            </div>
+          ) : (
+            <Button variant="gold" className="w-full" loading={sending} disabled={sending} onClick={request}>
+              <Sparkles className="h-4 w-4" /> {t('pro.contact')}
+            </Button>
+          )}
 
-          <Button
-            variant="gold"
-            className="w-full"
-            onClick={() => {
-              const message = t('pro.waMessage', {
-                mess: ws?.mess.name ?? '',
-                code: ws?.mess.invite_code ?? '',
-                price: billingConfig.price,
-                phone: billingConfig.contact.display,
-              })
-              window.open(whatsappLink(message), '_blank', 'noopener')
-              setUpgradeOpen(false)
-            }}
-          >
-            <Sparkles className="h-4 w-4" />
-            {t('pro.contact')}
-          </Button>
-          <p className="text-center text-[11px] leading-relaxed text-ink-400">{t('pro.contactHint')}</p>
+          {error ? (
+            <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600">{error}</p>
+          ) : null}
+
+          <p className="text-center text-[11px] leading-relaxed text-ink-400">
+            {t('pro.contactHint')} {t('pro.earlyNote')}
+          </p>
         </div>
       </Modal>
     </MonetizationContext.Provider>

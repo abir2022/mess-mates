@@ -1,5 +1,5 @@
 -- ============================================================================
--- Mess Mates — 002 hardening
+-- MessGuild — 002 hardening
 -- Run this once in the Supabase SQL editor (Dashboard → SQL → New query),
 -- after 001_mess_mates.sql. Safe to re-run: everything is idempotent.
 --

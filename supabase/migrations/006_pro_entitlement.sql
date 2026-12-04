@@ -1,4 +1,4 @@
--- 006_pro_entitlement.sql — Pro is granted by Mess Mates, never by the client.
+-- 006_pro_entitlement.sql — Pro is granted by MessGuild, never by the client.
 --
 -- Row policies cannot restrict a single column, and the existing ones are broad:
 -- `messes_update` lets any mess admin write every column of their mess (including
@@ -24,12 +24,12 @@ begin
 
   if caller in ('authenticated', 'anon') then
     if tg_table_name = 'messes' and new.is_pro_mess is distinct from old.is_pro_mess then
-      raise exception 'Pro is activated by Mess Mates support, not from the app.'
+      raise exception 'Pro is activated by MessGuild support, not from the app.'
         using errcode = '42501';
     end if;
 
     if tg_table_name = 'profiles' and new.is_pro is distinct from old.is_pro then
-      raise exception 'Pro is activated by Mess Mates support, not from the app.'
+      raise exception 'Pro is activated by MessGuild support, not from the app.'
         using errcode = '42501';
     end if;
   end if;

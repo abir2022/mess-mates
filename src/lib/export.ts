@@ -27,7 +27,7 @@ function save(filename: string, content: string, type: string): void {
 export function workspaceBackup(ws: Workspace): string {
   return JSON.stringify(
     {
-      app: 'mess-mates',
+      app: 'messguild',
       schema: 1,
       exportedAt: new Date().toISOString(),
       ...ws,
@@ -38,7 +38,7 @@ export function workspaceBackup(ws: Workspace): string {
 }
 
 export function downloadWorkspace(ws: Workspace): string {
-  const name = `mess-mates-${slug(ws.mess.name)}-${new Date().toISOString().slice(0, 10)}.json`
+  const name = `messguild-${slug(ws.mess.name)}-${new Date().toISOString().slice(0, 10)}.json`
   save(name, workspaceBackup(ws), 'application/json')
   return name
 }
@@ -53,7 +53,7 @@ export function settlementCsv(ws: Workspace, cycle: MonthlyCycle, settlement: Se
   const symbol = ws.mess.currency_symbol
   const money = (label: string) => `${label} (${symbol})`
   const rows: (string | number)[][] = [
-    ['Mess Mates settlement'],
+    ['MessGuild settlement'],
     ['Mess', ws.mess.name],
     ['Month', monthTitle(cycle.month_label)],
     ['Status', cycle.status],
@@ -98,7 +98,7 @@ export function settlementCsv(ws: Workspace, cycle: MonthlyCycle, settlement: Se
 }
 
 export function downloadSettlementCsv(ws: Workspace, cycle: MonthlyCycle, settlement: Settlement): string {
-  const name = `mess-mates-${slug(ws.mess.name)}-${slug(monthTitle(cycle.month_label))}.csv`
+  const name = `messguild-${slug(ws.mess.name)}-${slug(monthTitle(cycle.month_label))}.csv`
   save(name, settlementCsv(ws, cycle, settlement), 'text/csv;charset=utf-8')
   return name
 }
@@ -113,7 +113,7 @@ export function memberStatementCsv(ws: Workspace, userId: string): string {
   const member = ws.members.find((entry) => entry.user_id === userId)
   const name = member?.profile.full_name ?? 'Member'
   const rows: (string | number)[][] = [
-    ['Mess Mates member statement'],
+    ['MessGuild member statement'],
     ['Mess', ws.mess.name],
     ['Member', name],
     ['Joined', member?.joined_at.slice(0, 10) ?? ''],
@@ -174,7 +174,7 @@ export function memberStatementCsv(ws: Workspace, userId: string): string {
 }
 
 export function downloadMemberStatement(ws: Workspace, userId: string): string {
-  const name = `mess-mates-${slug(ws.mess.name)}-${slug(
+  const name = `messguild-${slug(ws.mess.name)}-${slug(
     ws.members.find((entry) => entry.user_id === userId)?.profile.full_name ?? 'member',
   )}-statement.csv`
   save(name, memberStatementCsv(ws, userId), 'text/csv;charset=utf-8')

@@ -19,12 +19,12 @@ import { useMonetization } from '../components/Monetization'
 import { QuestBoard } from '../components/QuestBoard'
 import { ReminderCenter } from '../components/ReminderCenter'
 import { Avatar, Button, Pill, SectionHeading } from '../components/ui'
-import { addDays, formatMeals, localDigits, money, monthTitle, relativeDay, todayISO } from '../lib/format'
+import { addDays, formatMeals, localDigits, money, monthTitle, relativeDay, shortDate, todayISO } from '../lib/format'
 import { round2 } from '../lib/calc'
 import { memberAvatar, memberName } from '../lib/ledger'
 import { useI18n, type MessageKey } from '../lib/i18n'
 import { questProgress, questStatus } from '../lib/quests'
-import type { BazarDuty } from '../lib/types'
+import type { BazarDuty, PlatformAnnouncement, PlatformEvent } from '../lib/types'
 
 export function Dashboard() {
   const { ws, user, settlement, totals, cycle, cycleId, setCycleId, busy } = useApp()
@@ -64,6 +64,16 @@ export function Dashboard() {
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .slice(0, 2)
 
+  const platformAnnouncements = [...(ws.announcements ?? [])]
+    .filter((entry) => entry.published)
+    .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.created_at.localeCompare(a.created_at))
+    .slice(0, 3)
+
+  const upcomingEvents = [...(ws.events ?? [])]
+    .filter((entry) => entry.published && entry.starts_at.slice(0, 10) >= addDays(todayISO(), -1))
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+    .slice(0, 3)
+
   const nameOf = (id: string) => memberName(ws.members.find((member) => member.user_id === id))
   const avatarOf = (id: string) => memberAvatar(ws.members.find((member) => member.user_id === id))
 
@@ -75,7 +85,7 @@ export function Dashboard() {
       duty.shopping_list.length ? `Items: ${duty.shopping_list.join(', ')}` : '',
       duty.market_route_notes ? `Route: ${duty.market_route_notes}` : '',
       '',
-      'Sent from Mess Mates',
+      'Sent from MessGuild',
     ]
       .filter(Boolean)
       .join('\n')
@@ -305,6 +315,56 @@ export function Dashboard() {
       </div>
 
       <ReminderCenter />
+
+      {platformAnnouncements.length || upcomingEvents.length ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {platformAnnouncements.length ? (
+            <div className="card p-4">
+              <div className="flex items-center gap-2">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+                  <BellRing className="h-4 w-4" />
+                </span>
+                <div>
+                  <p className="text-sm font-extrabold text-ink-900">{t('dash.platformAnnouncements')}</p>
+                  <p className="text-[11px] text-ink-400">{t('dash.fromTeam')}</p>
+                </div>
+              </div>
+              <ul className="mt-3 space-y-2">
+                {platformAnnouncements.map((entry: PlatformAnnouncement) => (
+                  <li key={entry.id} className="rounded-xl border border-ink-100 bg-ink-50/60 p-3">
+                    <p className="text-xs font-bold text-ink-900">{entry.title}</p>
+                    <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-ink-700">{entry.body}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {upcomingEvents.length ? (
+            <div className="card p-4">
+              <div className="flex items-center gap-2">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+                  <CalendarDays className="h-4 w-4" />
+                </span>
+                <div>
+                  <p className="text-sm font-extrabold text-ink-900">{t('dash.upcomingEvents')}</p>
+                  <p className="text-[11px] text-ink-400">{t('dash.fromTeam')}</p>
+                </div>
+              </div>
+              <ul className="mt-3 space-y-2">
+                {upcomingEvents.map((entry: PlatformEvent) => (
+                  <li key={entry.id} className="rounded-xl border border-ink-100 bg-ink-50/60 p-3">
+                    <p className="text-xs font-bold text-ink-900">{entry.title}</p>
+                    <p className="mt-0.5 text-[10px] font-semibold text-ink-400">
+                      {shortDate(entry.starts_at.slice(0, 10))}
+                      {entry.location ? ` · ${entry.location}` : ''}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {dutyToday.length || announcements.length ? (
         <div className="grid gap-4 lg:grid-cols-2">

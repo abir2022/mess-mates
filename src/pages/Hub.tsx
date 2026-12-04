@@ -11,6 +11,7 @@ import {
   Info,
   Lock,
   Download,
+  Flag,
   Megaphone,
   MessageSquare,
   Plus,
@@ -45,7 +46,7 @@ import {
   pollProgress,
   removalVerdict,
 } from '../lib/governance'
-import type { ClientError, MonthlyCycle } from '../lib/types'
+import type { ClientError, ContentReport, MessMessage, MonthlyCycle, ReportReason } from '../lib/types'
 import { downloadMemberStatement, downloadSettlementCsv, downloadWorkspace } from '../lib/export'
 import type { BazarDuty, MessMember, Role } from '../lib/types'
 import { memberName } from '../lib/ledger'
@@ -92,13 +93,98 @@ function BoardTab() {
   const { t } = useI18n()
   const [content, setContent] = useState('')
   const [announcement, setAnnouncement] = useState(false)
+  const [blocked, setBlocked] = useState<string[]>([])
+  const [target, setTarget] = useState<MessMessage | null>(null)
+  const [reason, setReason] = useState<ReportReason>('spam')
+  const [details, setDetails] = useState('')
+  const [reportsOpen, setReportsOpen] = useState(false)
+  const [reports, setReports] = useState<ContentReport[]>([])
+
+  useEffect(() => {
+    backend
+      .loadBlocks()
+      .then(setBlocked)
+      .catch(() => setBlocked([]))
+  }, [backend])
 
   if (!ws || !user) return null
 
   const myRole = ws.members.find((member) => member.user_id === user.id)?.role ?? 'member'
   const canManage = myRole === 'admin' || myRole === 'manager'
   const memberOf = (id: string) => ws.members.find((member) => member.user_id === id)
-  const messages = [...ws.messages].sort((a, b) => a.created_at.localeCompare(b.created_at))
+  const messages = [...ws.messages]
+    .filter((message) => !blocked.includes(message.user_id))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+
+  const openQueue = async () => {
+    setReportsOpen(true)
+    try {
+      setReports(await backend.loadReports())
+    } catch {
+      setReports([])
+    }
+  }
+
+  const sendReport = async () => {
+    if (!target) return
+    const ok = await run(
+      () =>
+        backend.reportContent({
+          targetType: 'message',
+          targetId: target.id,
+          targetUserId: target.user_id,
+          reason,
+          details,
+        }),
+      t('mod.sent'),
+    )
+    if (ok) {
+      setTarget(null)
+      setDetails('')
+    }
+  }
+
+  const reportAuthor = async () => {
+    if (!target) return
+    const ok = await run(
+      () =>
+        backend.reportContent({
+          targetType: 'member',
+          targetId: target.user_id,
+          targetUserId: target.user_id,
+          reason,
+          details,
+        }),
+      t('mod.sent'),
+    )
+    if (ok) {
+      setTarget(null)
+      setDetails('')
+    }
+  }
+
+  const blockTarget = async () => {
+    if (!target) return
+    const ok = await run(() => backend.blockUser(target.user_id), t('mod.blocked'))
+    if (ok) {
+      setBlocked((current) => [...current, target.user_id])
+      setTarget(null)
+    }
+  }
+
+  const resolve = async (id: string, action: 'remove' | 'dismiss') => {
+    const ok = await run(
+      () => backend.resolveReport(id, action),
+      action === 'remove' ? t('mod.removed') : t('mod.dismissed'),
+    )
+    if (ok) {
+      try {
+        setReports(await backend.loadReports())
+      } catch {
+        setReports([])
+      }
+    }
+  }
 
   const send = async () => {
     if (!content.trim()) return
@@ -118,9 +204,16 @@ function BoardTab() {
             <p className="mt-0.5 text-sm font-extrabold text-ink-900">{t('hub.boardTitle')}</p>
             <p className="text-[11px] text-ink-400">{t('hub.kept', { count: messages.length })}</p>
           </div>
-          <Pill tone="brand">
-            <MessageSquare className="h-3 w-3" /> {t('hub.groupChat')}
-          </Pill>
+          <div className="flex items-center gap-1.5">
+            {canManage ? (
+              <Button size="sm" variant="secondary" onClick={openQueue}>
+                <Flag className="h-3.5 w-3.5" /> {t('mod.reports')}
+              </Button>
+            ) : null}
+            <Pill tone="brand">
+              <MessageSquare className="h-3 w-3" /> {t('hub.groupChat')}
+            </Pill>
+          </div>
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-3">
@@ -139,8 +232,25 @@ function BoardTab() {
                     size="xs"
                   />
                   <div className={`max-w-[82%] ${mine ? 'text-right' : ''}`}>
-                    <p className="mb-0.5 text-[10px] font-bold text-ink-400">
-                      {member?.profile.full_name ?? 'Member'} · {timeAgo(message.created_at)}
+                    <p className="mb-0.5 flex items-center gap-1 text-[10px] font-bold text-ink-400">
+                      <span>
+                        {member?.profile.full_name ?? 'Member'} · {timeAgo(message.created_at)}
+                      </span>
+                      {!mine ? (
+                        <button
+                          type="button"
+                          aria-label={t('mod.report')}
+                          title={t('mod.report')}
+                          onClick={() => {
+                            setTarget(message)
+                            setReason('spam')
+                            setDetails('')
+                          }}
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-ink-300 transition hover:bg-rose-50 hover:text-rose-500"
+                        >
+                          <Flag className="h-3.5 w-3.5" />
+                        </button>
+                      ) : null}
                     </p>
                     <div
                       className={`rounded-2xl px-3 py-2 text-xs leading-relaxed ${
@@ -231,6 +341,96 @@ function BoardTab() {
           <p className="mt-1 text-[11px] leading-relaxed text-ink-500">{t('hub.freeTierBody')}</p>
         </div>
       </div>
+
+      <Modal
+        open={Boolean(target)}
+        onClose={() => setTarget(null)}
+        title={t('mod.reportTitle')}
+        subtitle={t('mod.reportBody')}
+      >
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                ['spam', t('mod.reasonSpam')],
+                ['abuse', t('mod.reasonAbuse')],
+                ['harassment', t('mod.reasonHarassment')],
+                ['other', t('mod.reasonOther')],
+              ] as [ReportReason, string][]
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={reason === id}
+                onClick={() => setReason(id)}
+                className={`min-h-11 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                  reason === id ? 'border-brand-400 bg-brand-50 text-brand-800' : 'border-ink-200 text-ink-600'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <textarea
+            className="field min-h-[72px] resize-none"
+            placeholder={t('mod.details')}
+            value={details}
+            maxLength={1000}
+            onChange={(event) => setDetails(event.target.value)}
+          />
+          <Button className="w-full" onClick={sendReport} loading={busy} disabled={busy}>
+            <Flag className="h-4 w-4" /> {t('mod.send')}
+          </Button>
+          <Button className="w-full" variant="secondary" onClick={reportAuthor} disabled={busy}>
+            {t('mod.reportAuthor')}
+          </Button>
+          <Button className="w-full" variant="secondary" onClick={blockTarget} disabled={busy}>
+            {t('mod.block')}
+          </Button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={reportsOpen}
+        onClose={() => setReportsOpen(false)}
+        title={t('mod.reportsTitle')}
+        subtitle={t('mod.reportBody')}
+      >
+        <div className="space-y-2">
+          {reports.length === 0 ? (
+            <p className="rounded-lg bg-ink-50 px-3 py-2.5 text-xs text-ink-500">{t('mod.noReports')}</p>
+          ) : null}
+          {reports.map((report) => {
+            const message = ws.messages.find((entry) => entry.id === report.target_id)
+            const reporter = memberOf(report.reporter_id)
+            const reported = report.target_user_id ? memberOf(report.target_user_id) : undefined
+            return (
+              <div key={report.id} className="rounded-xl border border-ink-100 bg-white p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-ink-400">
+                  {report.reason} · {timeAgo(report.created_at)}
+                </p>
+                <p className="mt-1 line-clamp-3 text-xs text-ink-700">
+                  {message?.content ??
+                    (report.target_type === 'member' && reported
+                      ? `${t('mod.memberReport')}: ${memberName(reported)}`
+                      : report.details)}
+                </p>
+                <p className="mt-1 text-[10px] text-ink-400">
+                  {t('mod.reporter')} {reporter ? memberName(reporter) : 'Member'}
+                </p>
+                <div className="mt-2 flex gap-2">
+                  <Button size="sm" variant="danger" onClick={() => resolve(report.id, 'remove')}>
+                    {t('mod.remove')}
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => resolve(report.id, 'dismiss')}>
+                    {t('mod.dismiss')}
+                  </Button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </Modal>
     </div>
   )
 }
@@ -265,7 +465,7 @@ function RosterTab() {
       duty.shopping_list.length ? `Items: ${duty.shopping_list.join(', ')}` : '',
       duty.market_route_notes ? `Route: ${duty.market_route_notes}` : '',
       '',
-      'Sent from Mess Mates',
+      'Sent from MessGuild',
     ]
       .filter(Boolean)
       .join('\n')
@@ -1410,10 +1610,10 @@ function SettingsTab() {
           ) : null}
           {platformAdmin ? (
             <Link
-              to="/support"
+              to="/admin"
               className="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-[11px] font-bold text-brand-800 transition hover:bg-brand-100"
             >
-              <ShieldCheck className="h-3.5 w-3.5" /> Platform support console
+              <ShieldCheck className="h-3.5 w-3.5" /> Platform admin console
             </Link>
           ) : null}
           <div className="mt-3 border-t border-ink-100 pt-3">

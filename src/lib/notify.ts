@@ -12,7 +12,7 @@
 export async function showDeviceNotification(
   title: string,
   body: string,
-  tag = 'mess-mates-reminders',
+  tag = 'messguild-reminders',
 ): Promise<boolean> {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false
 

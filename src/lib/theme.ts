@@ -44,7 +44,7 @@ export function applyTheme(theme: Theme = readTheme()): ResolvedTheme {
       document.documentElement.classList.toggle('dark', resolved === 'dark')
       document.documentElement.style.colorScheme = resolved
       const meta = document.querySelector('meta[name="theme-color"]')
-      if (meta) meta.setAttribute('content', resolved === 'dark' ? '#081c27' : '#0d6963')
+      if (meta) meta.setAttribute('content', resolved === 'dark' ? '#071923' : '#0d6963')
     }
   } catch {
     // The class is cosmetic; a locked-down browser can skip it.

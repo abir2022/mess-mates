@@ -1147,12 +1147,13 @@ function GuildTab() {
                     key={banner.id}
                     onClick={() => run(() => backend.updateMess({ guild_banner: banner.id }), t('guild.bannerSaved'))}
                     disabled={busy}
-                    className={`overflow-hidden rounded-xl border-2 transition ${
+                    aria-pressed={ws.mess.guild_banner === banner.id}
+                    className={`min-h-14 overflow-hidden rounded-xl border-2 transition last:col-span-2 ${
                       ws.mess.guild_banner === banner.id ? 'border-brand-500' : 'border-transparent hover:border-brand-200'
                     }`}
                   >
-                    <span className={`block bg-gradient-to-br ${banner.className} px-3 py-4 text-left text-[10px] font-bold uppercase tracking-wide text-white`}>
-                      {banner.label}
+                    <span className={`flex h-full min-h-14 items-center bg-gradient-to-br ${banner.className} px-3 py-4 text-left text-[10px] font-bold uppercase tracking-wide text-white`}>
+                      {t(banner.label)}
                     </span>
                   </button>
                 ))}
@@ -1203,7 +1204,7 @@ function GuildTab() {
                   ws.profile.avatar_frame === frame.id ? 'border-brand-400 bg-brand-50' : 'border-ink-200 hover:border-brand-300'
                 }`}
               >
-                <span className="text-[11px] font-bold text-ink-700">{frame.label}</span>
+                <span className="text-[11px] font-bold text-ink-700">{t(frame.label)}</span>
                 {frame.premium && !isPro ? (
                   <Pill tone="gold">
                     <Lock className="h-2.5 w-2.5" /> {t('dash.pro')}

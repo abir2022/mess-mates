@@ -1,5 +1,5 @@
 -- ============================================================================
--- Mess Mates — 004 roles & member removal
+-- MessGuild — 004 roles & member removal
 -- Run once in the Supabase SQL editor after 001 and 002. Idempotent.
 --
 -- 001 lets admins and managers update any mess_members row, which is too wide:

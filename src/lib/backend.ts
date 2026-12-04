@@ -1,6 +1,8 @@
 import type {
+  AdminOverview,
   BazarExpense,
   ClientError,
+  ContentReport,
   DepositMethod,
   DutyStatus,
   FixedUtility,
@@ -8,6 +10,7 @@ import type {
   GameType,
   GuildLook,
   GuildLookPoll,
+  AnnouncementAudience,
   LedgerRow,
   MessChallenge,
   LiveChange,
@@ -16,9 +19,10 @@ import type {
   Poll,
   CycleTotals,
   Profile,
+  ReportReason,
+  ReportTarget,
   Role,
   SettlementDirection,
-  SupportOverview,
   SplitType,
   Workspace,
 } from './types'
@@ -26,6 +30,7 @@ import type { LudoState } from './games/ludo'
 import { createDemoBackend } from './demo'
 import { createSupabaseBackend } from './supabaseBackend'
 import { outbox, type OutboxOp } from './outbox'
+import type { MessageKey } from './i18n'
 
 export interface BazarInput {
   amount: number
@@ -37,10 +42,39 @@ export interface BazarInput {
   proofPath?: string | null
 }
 
+export interface ReportInput {
+  targetType: ReportTarget
+  targetId: string
+  targetUserId?: string | null
+  reason: ReportReason
+  details?: string
+}
+
 export interface UtilityInput {
   title: string
   amount: number
   split: SplitType
+}
+
+export interface AnnouncementInput {
+  id?: string | null
+  title: string
+  body: string
+  audience: AnnouncementAudience
+  messId?: string | null
+  pinned?: boolean
+  published?: boolean
+}
+
+export interface PlatformEventInput {
+  id?: string | null
+  title: string
+  startsAt: string
+  description?: string
+  endsAt?: string | null
+  location?: string
+  messId?: string | null
+  published?: boolean
 }
 
 export interface DepositInput {
@@ -154,6 +188,15 @@ export class MigrationError extends Error {
   }
 }
 
+/** One diagnostics row; the backend attaches the signed-in member and mess. */
+export interface ClientErrorInput {
+  message: string
+  stack: string
+  route: string
+  userAgent: string
+  appVersion: string
+}
+
 export interface Backend {
   mode: 'demo' | 'supabase'
   currentUser(): Promise<Profile | null>
@@ -179,6 +222,25 @@ export interface Backend {
   /** Admin side of join approval. */
   decideJoinRequest(id: string, approve: boolean): Promise<void>
   updateProfile(patch: Partial<Pick<Profile, 'full_name' | 'avatar_frame'>>): Promise<void>
+  /**
+   * No paid product is offered in the app: this records a free early-access
+   * request so the team can measure demand and switch Pro on manually.
+   */
+  requestProAccess(note?: string): Promise<void>
+  /** The caller's latest early-access request, so the button can say Requested. */
+  proRequestStatus(): Promise<'new' | 'granted' | 'declined' | null>
+  /** Migration 013: records that this account accepted the terms. */
+  acceptTerms(): Promise<void>
+  /** Leaves every mess, anonymises the profile and clears the session. */
+  deleteAccount(): Promise<void>
+  /** Play UGC policy: report content or a member to the mess admins. */
+  reportContent(input: ReportInput): Promise<void>
+  blockUser(userId: string): Promise<void>
+  unblockUser(userId: string): Promise<void>
+  loadBlocks(): Promise<string[]>
+  /** Mess admins only; RLS limits the rows. */
+  loadReports(): Promise<ContentReport[]>
+  resolveReport(id: string, action: 'remove' | 'dismiss'): Promise<void>
   updateMess(patch: Partial<{ name: string; currency_symbol: string; guild_banner: string; guild_emblem: string; meal_lock_hour: number }>): Promise<void>
   /** Admin only: promote, demote or keep a mate as a plain member. */
   updateMemberRole(memberId: string, role: Role): Promise<void>
@@ -231,9 +293,21 @@ export interface Backend {
   removePushSubscription(endpoint: string): Promise<void>
   /** Admin-only diagnostics from the vendor-free error table. */
   loadClientErrors(): Promise<ClientError[]>
+  /** Diagnostics: stores one crash row for the signed-in member. */
+  reportClientError(row: ClientErrorInput): Promise<void>
   /** Platform support: a mess-level console, separate from mess roles. */
   isPlatformAdmin(): Promise<boolean>
-  loadSupportOverview(): Promise<SupportOverview>
+  /** Owner console (migration 014). Financial rows are never returned. */
+  adminOverview(): Promise<AdminOverview>
+  adminSaveAnnouncement(input: AnnouncementInput): Promise<string>
+  adminDeleteAnnouncement(id: string): Promise<void>
+  adminSaveEvent(input: PlatformEventInput): Promise<string>
+  adminDeleteEvent(id: string): Promise<void>
+  adminResolveReport(id: string, action: 'remove' | 'dismiss'): Promise<void>
+  adminSetProRequest(id: string, action: 'grant' | 'decline', days?: number): Promise<void>
+  adminSetPlatformAdmin(userId: string, enabled: boolean): Promise<void>
+  /** Web Push is optional; without VAPID/function setup the feed still works. */
+  sendAnnouncementPush(id: string): Promise<'sent' | 'unconfigured' | 'failed'>
   setMessPro(input: { messId: string; until: string | null; plan?: string; reference?: string }): Promise<void>
   setMeal(input: MealInput): Promise<void>
   /**
@@ -301,29 +375,29 @@ export interface Backend {
   unlockFrame(frame: string): Promise<void>
 }
 
-export const depositMethods: { id: DepositMethod; label: string }[] = [
-  { id: 'cash', label: 'Cash' },
-  { id: 'bkash', label: 'bKash' },
-  { id: 'nagad', label: 'Nagad' },
-  { id: 'bank', label: 'Bank' },
-  { id: 'other', label: 'Other' },
+export const depositMethods: { id: DepositMethod; label: MessageKey }[] = [
+  { id: 'cash', label: 'method.cash' },
+  { id: 'bkash', label: 'method.bkash' },
+  { id: 'nagad', label: 'method.nagad' },
+  { id: 'bank', label: 'method.bank' },
+  { id: 'other', label: 'method.other' },
 ]
 
-export const guildBanners: { id: string; label: string; className: string }[] = [
-  { id: 'midnight', label: 'Midnight Teal', className: 'from-ink-900 via-brand-800 to-brand-600' },
-  { id: 'sunrise', label: 'Sunrise Flame', className: 'from-flame-600 via-flame-500 to-amber-400' },
-  { id: 'stadium', label: 'Stadium Night', className: 'from-indigo-950 via-indigo-700 to-brand-500' },
-  { id: 'hills', label: 'Hillside', className: 'from-emerald-900 via-brand-700 to-lime-500' },
-  { id: 'royal', label: 'Royal Pro', className: 'from-purple-950 via-fuchsia-800 to-flame-500' },
+export const guildBanners: { id: string; label: MessageKey; className: string }[] = [
+  { id: 'midnight', label: 'banner.midnight', className: 'from-ink-900 via-brand-800 to-brand-600' },
+  { id: 'sunrise', label: 'banner.sunrise', className: 'from-flame-600 via-flame-500 to-amber-400' },
+  { id: 'stadium', label: 'banner.stadium', className: 'from-indigo-950 via-indigo-700 to-brand-500' },
+  { id: 'hills', label: 'banner.hills', className: 'from-emerald-900 via-brand-700 to-lime-500' },
+  { id: 'royal', label: 'banner.royal', className: 'from-purple-950 via-fuchsia-800 to-flame-500' },
 ]
 
 export const guildEmblems = ['🏠', '🦅', '🐯', '⚡', '🍛', '🌙', '🐉', '🛡️', '🔥', '🍀']
 
-export const avatarFrames: { id: string; label: string; ring: string; premium: boolean }[] = [
-  { id: 'ring', label: 'Teal Ring', ring: 'ring-brand-400', premium: false },
-  { id: 'gold', label: 'Gold', ring: 'ring-amber-400', premium: false },
-  { id: 'neon', label: 'Neon Pulse', ring: 'ring-fuchsia-400', premium: true },
-  { id: 'flame', label: 'Flame', ring: 'ring-flame-500', premium: true },
+export const avatarFrames: { id: string; label: MessageKey; ring: string; premium: boolean }[] = [
+  { id: 'ring', label: 'frame.ring', ring: 'ring-brand-400', premium: false },
+  { id: 'gold', label: 'frame.gold', ring: 'ring-amber-400', premium: false },
+  { id: 'neon', label: 'frame.neon', ring: 'ring-fuchsia-400', premium: true },
+  { id: 'flame', label: 'frame.flame', ring: 'ring-flame-500', premium: true },
 ]
 
 export function bannerClass(id: string): string {
@@ -575,12 +649,77 @@ function createOfflineBackend(inner: Backend): Backend {
 
 let instance: Backend | null = null
 
+const DEMO_KEY = 'mm_force_demo'
+const DEMO_AUTOSTART = 'mm_demo_autostart'
+
+/** A reviewer can open the demo from the live sign-in screen, without an account. */
+export function isDemoRequested(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return (
+      new URLSearchParams(window.location.search).get('demo') === '1' ||
+      window.localStorage.getItem(DEMO_KEY) === '1'
+    )
+  } catch {
+    return false
+  }
+}
+
+export function enterDemoMode(): void {
+  try {
+    window.localStorage.setItem(DEMO_KEY, '1')
+    window.sessionStorage.setItem(DEMO_AUTOSTART, '1')
+  } catch {
+    // Private mode: the query string still switches the backend.
+  }
+  const next = new URL(window.location.href)
+  next.searchParams.set('demo', '1')
+  next.hash = '#/signin'
+  window.location.assign(next.toString())
+}
+
+export function exitDemoMode(): void {
+  try {
+    window.localStorage.removeItem(DEMO_KEY)
+    window.sessionStorage.removeItem(DEMO_AUTOSTART)
+  } catch {
+    // Nothing to clear.
+  }
+  const next = new URL(window.location.href)
+  next.searchParams.delete('demo')
+  next.hash = '#/signin'
+  window.location.assign(next.toString())
+}
+
+/** Consumed once, so signing out of the demo does not immediately sign back in. */
+export function consumeDemoAutostart(): boolean {
+  try {
+    if (window.sessionStorage.getItem(DEMO_AUTOSTART) !== '1') return false
+    window.sessionStorage.removeItem(DEMO_AUTOSTART)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function getBackend(): Backend {
   if (instance) return instance
   const url = import.meta.env.VITE_SUPABASE_URL?.trim()
   const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
-  instance = url && key ? createOfflineBackend(createSupabaseBackend(url, key)) : createDemoBackend()
-  return instance
+  if (url && key && !isDemoRequested()) {
+    instance = createOfflineBackend(createSupabaseBackend(url, key))
+    return instance
+  }
+  // Demo data is a reviewer tool, not a silent fallback. It still starts on its
+  // own in development, but a production build with no Supabase keys must not
+  // dress itself up as a working mess: it says what the deploy is missing.
+  if (isDemoRequested() || !import.meta.env.PROD) {
+    instance = createDemoBackend()
+    return instance
+  }
+  throw new Error(
+    'MessGuild is not configured: set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY for this deployment.',
+  )
 }
 
 export type { FixedUtility, Poll }

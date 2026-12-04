@@ -431,7 +431,7 @@ export function createHostelScene(
   addDoor(root, -1, 4.2, '302', 'BOYS', 0x70dbc6)
   addDoor(root, 1, -10.6, '305', 'GIRLS', 0xf2b544)
 
-  const posterA = makePosterTexture('MESS MATES', 'Bazar · Meals · Settle', '#70dbc6')
+  const posterA = makePosterTexture('MESSGUILD', 'Bazar · Meals · Settle', '#70dbc6')
   const posterMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(1.15, 0.72),
     new THREE.MeshBasicMaterial({ map: posterA }),

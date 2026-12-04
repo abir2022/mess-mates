@@ -59,7 +59,7 @@ const workspace = { mess } as unknown as Workspace
 describe('data export', () => {
   test('the JSON backup keeps the mess and its members', () => {
     const parsed = JSON.parse(workspaceBackup(workspace))
-    expect(parsed.app).toBe('mess-mates')
+    expect(parsed.app).toBe('messguild')
     expect(parsed.mess.name).toBe('Green House')
     expect(typeof parsed.exportedAt).toBe('string')
   })

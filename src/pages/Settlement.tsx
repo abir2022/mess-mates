@@ -72,7 +72,7 @@ export function Settlement() {
         <div className="-mx-4 -mt-4 mb-5 h-1.5 bg-gradient-to-r from-brand-500 via-brand-400 to-flame-500 sm:-mx-6 sm:-mt-6" />
         <header className="flex flex-wrap items-start justify-between gap-4 border-b border-ink-100 pb-5">
           <div className="flex items-center gap-3">
-            <img src="/logo.png" alt="Mess Mates" className="h-12 w-12 rounded-xl object-cover" />
+            <img src="/logo.png" alt="MessGuild" className="h-12 w-12 rounded-xl object-cover" />
             <div>
               <p className="hud-kicker">{t('settle.kicker')}</p>
               <h1 className="text-xl font-extrabold leading-tight text-ink-900">{ws.mess.name}</h1>
@@ -316,7 +316,7 @@ export function Settlement() {
             {new Date().toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })}
           </span>
           <span className="flex items-center gap-1">
-            <Sparkles className="h-3 w-3" /> messmates.app
+            <Sparkles className="h-3 w-3" /> messguild.app
           </span>
         </footer>
       </div>

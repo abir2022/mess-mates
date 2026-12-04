@@ -48,7 +48,7 @@ async function downloadVectorPdf(input: SettlementPdfInput): Promise<void> {
   doc.setTextColor(255, 255, 255)
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(8)
-  doc.text('MESS MATES  ·  MONTH-END SETTLEMENT', margin, 12)
+  doc.text('MESSGUILD  ·  MONTH-END SETTLEMENT', margin, 12)
   doc.setFontSize(17)
   doc.text(input.messName, margin, 21)
   doc.setFont('helvetica', 'normal')
@@ -258,11 +258,11 @@ async function downloadVectorPdf(input: SettlementPdfInput): Promise<void> {
   doc.setFontSize(6.5)
   doc.setTextColor(...MUTED)
   const stamp = new Date().toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
-  doc.text(`${input.branded ? 'Generated with Mess Mates Pro' : 'Generated with Mess Mates'} · ${input.generatedBy} · ${stamp}`, margin, footerY)
-  doc.text('messmates.app', pageWidth - margin, footerY, { align: 'right' })
+  doc.text(`${input.branded ? 'Generated with MessGuild Pro' : 'Generated with MessGuild'} · ${input.generatedBy} · ${stamp}`, margin, footerY)
+  doc.text('messguild.app', pageWidth - margin, footerY, { align: 'right' })
 
   const slug = input.monthLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  doc.save(`mess-mates-settlement-${slug || 'month'}.pdf`)
+  doc.save(`messguild-settlement-${slug || 'month'}.pdf`)
 }
 
 const BENGALI = /[\u0980-\u09FF]/
@@ -285,7 +285,7 @@ export async function downloadSettlementPdf(input: SettlementPdfInput): Promise<
     doc.addImage(image, 'PNG', 0, 0, 210, 297, undefined, 'FAST')
   })
   const slug = input.monthLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  doc.save(`mess-mates-settlement-${slug || 'month'}.pdf`)
+  doc.save(`messguild-settlement-${slug || 'month'}.pdf`)
 }
 
 type Ctx = CanvasRenderingContext2D
@@ -330,7 +330,7 @@ interface Labels {
 
 const LABELS: Record<'en' | 'bn', Labels> = {
   en: {
-    kicker: 'MESS MATES  ·  MONTH-END SETTLEMENT',
+    kicker: 'MESSGUILD  ·  MONTH-END SETTLEMENT',
     headline: 'Member breakdown',
     member: 'MEMBER',
     meals: 'MEALS',
@@ -354,11 +354,11 @@ const LABELS: Record<'en' | 'bn', Labels> = {
       'Meal rate = approved bazar / total meals. Payable = member meals x meal rate + fixed utility share. Balance = deposits + approved late payments + balance carried from earlier months - payable.',
     prepared: 'Prepared by (Manager)',
     approved: 'Approved by (Admin)',
-    generated: 'Generated with Mess Mates',
+    generated: 'Generated with MessGuild',
     page: 'Page {n}',
   },
   bn: {
-    kicker: 'মেস মেটস  ·  মাস শেষের নিষ্পত্তি',
+    kicker: 'মেসগিল্ড  ·  মাস শেষের নিষ্পত্তি',
     headline: 'সদস্য ভাগ',
     member: 'সদস্য',
     meals: 'মিল',
@@ -382,7 +382,7 @@ const LABELS: Record<'en' | 'bn', Labels> = {
       'মিল রেট = অনুমোদিত বাজার ÷ মোট মিল। প্রদেয় = সদস্যের মিল × মিল রেট + ইউটিলিটি ভাগ। ব্যালেন্স = জমা + অনুমোদিত পরিশোধ + আগের মাসের বহন − প্রদেয়।',
     prepared: 'প্রস্তুতকারী (ম্যানেজার)',
     approved: 'অনুমোদনকারী (অ্যাডমিন)',
-    generated: 'মেস মেটস দিয়ে তৈরি',
+    generated: 'মেসগিল্ড দিয়ে তৈরি',
     page: 'পৃষ্ঠা {n}',
   },
 }
